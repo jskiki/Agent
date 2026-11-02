@@ -1,0 +1,33 @@
+.env
+.env.*
+!/.env.example
+/.streamlit/secrets.toml
+/.vscode/
+
+# Python 缓存与本地虚拟环境
+__pycache__/
+*.pyc
+*.pyo
+.venv-ui/
+/.venv/
+/venv/
+.pytest_cache/
+
+# 本地模型缓存与运行时数据
+/models/
+/data/
+/memory_data/
+*.log
+*.db
+*.db-journal
+*.db-wal
+*.db-shm
+*.sqlite
+*.sqlite3
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite3-wal
+*.sqlite3-shm
+
+# 本机扫描清单，不作为仓库文档发布
+/note/项目文件完整清单.txt
