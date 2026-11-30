@@ -1,6 +1,6 @@
 # Function Calling 工具层
 
-> 发布文档整理说明（2026-11-02）：当前源码和可运行入口见 [根目录 README](../README.md)。原 `tests/` 与内置评测数据已移除；下文明确标注的历史测试、数据量和评测结果仅保留开发记录，不作为当前验收结论。
+> 文档同步说明（2026-11-30）：当前源码、Web/Streamlit 入口和验证方式见 [根目录 README](../README.md)。原 `tests/` 目录已移除；当前内置基准位于 [eval/](../eval/)，统一入口为 `python -m scripts.run_eval`。下文明确标注的历史测试、数据量和评测结果仅保留开发记录，不作为当前验收结论。
 
 模型通过原生 `tool_calls` 提出调用，工具层解析和校验 JSON 参数，执行本地 Python 代码并返回收据。Agent 负责模型循环、调用次数预算、取消和将结果作为 `role="tool"` 消息交回模型。
 
@@ -18,6 +18,7 @@
 | `rag_tool.py` | 文档检索工具 `RAGTool` |
 | `document_tool.py` | 已导入文档的分页列表、原文阅读及共享引用注册 |
 | `report_tool.py` | 保存 Markdown/TXT/JSON 报告，返回实际文件收据 |
+| `evidence_tool.py` | Map 分片阅读台账、逐字核验证据卡、无关判定与 Reduce 原文回查 |
 | `shell_tool.py` | 本地非交互命令工具 `shell_execute`，由应用显式注册 |
 | `search_tool.py` | 网页搜索工具 `SearchTool` 和 `search_web()` |
 | `advanced_search_tool.py` | 多来源搜索 `AdvancedSearchTool` |
@@ -64,7 +65,9 @@ system_prompt = "你是项目助手。\n" + build_tool_policy(registry)
 
 ### 评测与阅读路线
 
-当前不附带内置评测数据。请自行准备案例 JSON，并通过 `--dataset` 指定文件；下文 `your_tool_cases.json` 是待替换的用户数据路径。
+当前内置案例位于 [eval/tool_selection/cases.json](../eval/tool_selection/cases.json)，共 28 题。运行 `python -m scripts.run_eval --suite tools --dry-run` 可离线校验，替换为 `--live` 才测量模型的工具决策；两种模式均不执行模型选择的工具。
+
+下方独立脚本可使用 `--dataset eval/tool_selection/cases.json`，也可自行准备案例 JSON；`your_tool_cases.json` 是待替换的数据路径。
 
 原 `tests/fixtures/tool_selection/cases.json`（已移除）曾包含 19 个“下一步决策”案例，覆盖数据来源区分、明确指定命令、工具未启用、普通问答、文档 ID 依赖、续读、版本变更、范围限制、文档内指令、报告 JSON 修正、超时不重试及保存后不重复写入。
 
@@ -217,9 +220,9 @@ DeepSeek 可显式验证思考模式：
 
 [verify_agent.py](../scripts/verify_agent.py) 调用配置的真实模型，并实际执行临时知识库和报告工具。四阶段分别检查：检索片段与引用、长单行的完整分页阅读、Markdown/TXT/JSON 三种文件的内容与哈希、下一轮对话及协议恢复。随机生成的校验码用来核对回答是否来自实际结果；读取阶段逐字比较原文，不能仅凭模型说“读完”判通过。
 
-测试数据库和报告文件位于独立临时目录，结束时清理；不启用 Shell、向量、图或自动长期记忆提取。只在指定 `--output` 时保存验收摘要，摘要不包含模型协议正文。每个阶段最多 8 次模型请求，单次请求超时 30 秒且不自动重试；阶段还受 Agent 的 120 秒期限和工具预算限制。无 `--live` 时仅打印验收计划，`status=not_run`，不调用模型、不执行工具。显式思考模式选项只适用于 DeepSeek，默认保持服务商配置。
+测试数据库和报告文件位于独立临时目录，结束时清理；不启用 Shell、向量、图或自动长期记忆提取。只在指定 `--output` 时保存验收摘要，摘要不包含模型协议正文。每个阶段最多 8 次模型请求，单次请求超时 30 秒且不自动重试；阶段还受 Agent 的 120 秒期限和工具预算限制。未指定 `--live` 或 `--offline` 时仅打印验收计划，`status=not_run`，不调用模型、不执行工具。`--offline` 使用确定性响应实际验证报告与工具流程，不请求真实模型；`--live` 才执行本节的真实模型链路。显式思考模式选项只适用于 DeepSeek，默认保持服务商配置。
 
-退出码 0 表示真实验收全部通过或未启用 `--live`；失败为 1，参数解析错误为 2，自动化应同时检查摘要的 `status` 是否为 `passed`。验收用临时报告会被清理，摘要不是报告文件的下载收据。此验收不等同于完整质量评测，随机样例和单次通过也不保证所有自然语言任务都可靠。
+退出码 0 表示所选验收全部通过，或未选择运行模式而仅打印计划；失败为 1，参数解析错误为 2，自动化应同时检查摘要的 `status` 是否为 `passed`。验收用临时报告会被清理，摘要不是报告文件的下载收据。此验收不等同于完整质量评测，随机样例和单次通过也不保证所有自然语言任务都可靠。
 
 本次开启思考模式的真实验收通过：9 次模型请求，读取选定范围的 12847 个字符，三种报告均完成内容和哈希验证。见 `data/agent_acceptance.json`（本地文件，不随仓库发布）。
 

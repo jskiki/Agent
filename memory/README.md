@@ -1,10 +1,10 @@
 # 记忆系统：工作记忆、情景记忆与语义记忆
 
-> 发布文档整理说明（2026-11-02）：当前源码和可运行入口见 [根目录 README](../README.md)。原 `tests/` 与内置评测数据已移除；下文明确标注的历史测试、数据量和评测结果仅保留开发记录，不作为当前验收结论。
+> 文档同步说明（2026-11-30）：当前源码、Web/Streamlit 入口和验证方式见 [根目录 README](../README.md)。原 `tests/` 目录已移除；当前内置基准位于 [eval/](../eval/)，统一入口为 `python -m scripts.run_eval`。下文明确标注的历史测试、数据量和评测结果仅保留开发记录，不作为当前验收结论。
 
 文件职责和分阶段代码阅读顺序见 [记忆系统代码阅读指南](../note/记忆系统代码阅读指南.md)。
 
-本地操作页面启动与实际验收步骤见 [Streamlit 页面验收指南](../note/记忆系统页面验收指南.md)。
+Web 工作台通过 `python -m api.server` 启动，默认地址为 <http://127.0.0.1:8000>，“记忆”工作区支持查询、编辑、删除、事实历史和候选审核。保留的 Streamlit 操作步骤见 [页面验收指南](../note/记忆系统页面验收指南.md)。
 
 已实现数据结构、行为配置、工作记忆、上下文整理、SQLite 持久化情景/语义记忆、可选向量检索及 Neo4j 关系检索。MemoryManager 和 MemoryTool 将 working/episodic/semantic 统一接入 Agent；工作记忆自动记录问答，回答前自动召回相关长期记忆和明确偏好。回答后可显式开启候选提取与受控长期保存，默认关闭；MemoryTool 继续支持明确保存和纠正。MemoryMaintenance 提供默认预览的过期清理、显式遗忘、候选清除与索引重试。
 
@@ -50,7 +50,7 @@ updated = restored.with_updates(MemoryUpdate(content="用户偏好简短的中�
 python -X utf8 -m scripts.verify_agent --offline
 ```
 
-该脚本覆盖报告任务、归档与普通对话兼容；记忆操作可按 [页面验收指南](../note/记忆系统页面验收指南.md) 手动核对。原记忆单元测试已移除，历史测试覆盖点不代表当前自动化验证范围。
+该脚本覆盖报告任务、归档与普通对话兼容。`python -m scripts.verify_api` 另行离线验证记忆查询、修改、并发版本检查、历史和删除接口；`python -m scripts.run_eval --suite memory --dry-run` 校验 [12 组记忆治理剧本](../eval/memory/cases.json)，添加 `--live`（替换 `--dry-run`）才真实评测模型的写入、拒写、跨会话召回、事实更新与遗忘。原记忆单元测试已移除，历史测试覆盖点不代表当前自动化验证范围。
 
 ### 同进程同步并发与返回语义
 

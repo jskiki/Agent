@@ -24,6 +24,9 @@ _SELECTION = {
     "document_read": "已有实际文档 ID、需要核对原文或续读时使用 document_read；读取的是知识库版本，不假定与磁盘原文件一致。",
     "report_write": "保存或导出 Markdown、TXT、JSON 正式报告时优先 report_write；不用于修改项目源码或覆盖指定磁盘文件。",
     "shell_execute": "查看项目目录和源码、搜索代码、运行测试、修改获准的项目文件或执行用户指定命令时使用 shell_execute；不通过读取知识库底层数据库替代受用户范围约束的文档与记忆工具。",
+    "evidence_emit": "阅读分片后提交核验过的结构化证据卡时使用 evidence_emit；exact_quote 必须逐字复制自对应 source_citation 的真实原文，不得改写或拼接。",
+    "mark_irrelevant": "仅在完整读完当前分片并确认没有相关证据时使用 mark_irrelevant 说明原因。",
+    "evidence_inspect": "撰写报告需要核对某条 [E数字] 证据卡的前后扩展原文时使用 evidence_inspect。",
 }
 
 

@@ -80,6 +80,7 @@ class TurnRecord:
     task: dict | None = None
     verification: dict | None = None
     task_reviews: list[dict] = field(default_factory=list)
+    map_stage: dict | None = None
 
     @classmethod
     def restore(cls, payload):
@@ -203,6 +204,37 @@ class TurnJournal:
             return cls(session, record, replayed=True)
         session.receipts[turn_id] = record
         session.turns.append(record)
+        return cls(session, record)
+
+    @classmethod
+    def resume(cls, session, turn_id: str):
+        """显式恢复未完成的 Map-Reduce 报告任务；保留已完成分片检查点与历史审核记录。"""
+        if not isinstance(turn_id, str) or not turn_id.strip():
+            raise ValueError("turn_id 不能为空")
+        turn_id = turn_id.strip()
+        session.refresh()
+        record = session.receipts.get(turn_id)
+        if record is None or record.task is None:
+            raise ValueError("报告任务不存在")
+        if record.task.get("resolved_mode") != "map_reduce":
+            raise ValueError("仅 Map-Reduce 报告任务支持断点续跑")
+        if record.state == "running":
+            raise ValueError("该任务当前正在运行中")
+        if record.verification and record.verification.get("status") in ("passed", "needs_review"):
+            raise ValueError("该报告任务已完成验收或待审核，无需续跑")
+        record.state = "running"
+        record.answer = None
+        record.error_type = None
+        record.observations = []
+        record.reports = []
+        record.sources = []
+        record.rag_reports = []
+        record.reading_progress = []
+        record.unknown_citations = []
+        record.events = []
+        record.callback_errors = 0
+        record.verification = None
+        session.save(record)
         return cls(session, record)
 
     @staticmethod

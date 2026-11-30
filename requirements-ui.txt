@@ -1,4 +1,7 @@
-# 验收页面及其直接依赖；图索引另装 requirements-graph.txt。
+# Web 工作台（FastAPI + SSE）与历史 Streamlit 页面直接依赖；图索引另装 requirements-graph.txt。
+fastapi>=0.115,<1
+uvicorn>=0.30,<1
+python-multipart>=0.0.9,<1
 streamlit>=1.42,<2
 openai>=1.0,<3
 pydantic>=2.10,<3

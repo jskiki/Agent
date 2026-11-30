@@ -1,4 +1,4 @@
-> 发布文档整理说明（2026-11-02）：当前源码和可运行入口见 [根目录 README](../README.md)。原 `tests/` 与内置评测数据已移除；下文明确标注的历史测试、数据量和评测结果仅保留开发记录，不作为当前验收结论。
+> 文档同步说明（2026-11-30）：当前源码、Web/Streamlit 入口和验证方式见 [根目录 README](../README.md)。原 `tests/` 目录已移除；当前内置基准位于 [eval/](../eval/)，统一入口为 `python -m scripts.run_eval`。下文明确标注的历史测试、数据量和评测结果仅保留开发记录，不作为当前验收结论。
 
 `rag/` 负责 **文档导入、分块、存储、检索和来源引用**。当前支持 TXT/Markdown 的关键词、向量语义和组合检索，最终答案由 `Agent` 调用模型生成。
 
@@ -88,7 +88,9 @@ QDRANT_RAG_COLLECTION=agent_documents
 
 ### 评估与历史基线
 
-当前不附带内置评测数据集。请自行准备目录 `your_rag_dataset/`，其中包含 `cases.json` 和 `docs/*.md`；命令中的路径需替换为自己的数据集。
+当前内置评测集位于 [eval/rag/](../eval/rag/)，包含 8 份资料、36 道题。运行 `python -m scripts.run_eval --suite rag --dry-run` 可离线校验资料并测量词法检索基线；使用 `--live --rag-mode all --sync-vectors` 可比较词法、向量与混合检索（需要 Embedding 和 Qdrant）。
+
+下方独立脚本也可直接使用 `--dataset eval/rag`。自备数据时，目录应包含 `cases.json` 和 `docs/*.md`；将 `your_rag_dataset` 替换为实际路径。当前基准的成绩与旧基准不可直接比较，需核对各自数据集指纹；无答案准确率衡量检索器是否返回空结果，不衡量最终回答的拒答质量。
 
 原 `tests/fixtures/rag_eval/`（已移除）曾提供 6 份资料、24 个标注问题（9 个关键词、11 个改写、4 个无答案）。每个有答案问题标注预期文件及应出现的证据文本。历史数据集上的词法 Top-5 命中率为 80%，MRR 为 0.76，无答案准确率为 100%；这些是原小型资料集上的历史记录。
 

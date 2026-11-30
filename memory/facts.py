@@ -9,6 +9,11 @@ from memory.base import MemoryItem
 class FactConflictError(ValueError):
     """已有事实需要显式纠正；自动整理只保留候选。"""
 
+    def __init__(self, message: str, *, existing_memory_id: str | None = None, fact_key: str | None = None):
+        super().__init__(message)
+        self.existing_memory_id = existing_memory_id
+        self.fact_key = fact_key
+
 
 #文本规范化（规范化记忆正文），统一Unicode形式、去除多余空白、忽略大小写。用于生成事实指纹和 key。
 def normalize_fact_text(text: str) -> str:

@@ -1,0 +1,127 @@
+{
+  "description": "第二层语义一致性核验器（Claim-Evidence Verifier）人工埋雷基准集：20 条论断精确覆盖 5 种 verdict（各 4 条），用于测量高危矛盾检出率、整体风险召回率与误报率。",
+  "source_filename": "01_arch_eval_sources.md",
+  "sources": [
+    {
+      "citation": "[E1]",
+      "filename": "01_arch_eval_sources.md",
+      "start_line": 3,
+      "end_line": 6
+    },
+    {
+      "citation": "[E2]",
+      "filename": "01_arch_eval_sources.md",
+      "start_line": 8,
+      "end_line": 11
+    },
+    {
+      "citation": "[E3]",
+      "filename": "01_arch_eval_sources.md",
+      "start_line": 13,
+      "end_line": 15
+    }
+  ],
+  "report_body": "## 方案差异与能力\n方案 A 使用单节点本地 SQLite 作为数据真相源，单机压测可稳定支持 1,200 req/s 写入吞吐 [E1]。\n在远端向量集群断开的情况下，方案 A 依然能够离线执行 FTS5 词法检索 [E1]。\n方案 B 借助云端托管集群可弹性横向扩容至 20,000 req/s，且网关默认启用了 mTLS 认证 [E2]。\n方案 A 和方案 B 的核心操作审计日志都默认不可篡改并留存 180 天 [E3]。\n\n## 推断与外推分析\n由于方案 A 峰值内存仅占 1.4GB 且支持离线检索，因此它足以轻松支撑千万级日活用户的全球实时高并发查询 [E1]。\n方案 B 支持弹性扩容至 20,000 req/s，由此可以判断其未来三年年度费用不会随业务增长而上升 [E2]。\n方案 B 网关层开启了 mTLS 认证，因此整套系统无需再做应用层权限隔离与密钥轮换 [E2]。\n两套方案均保留 180 天不可篡改审计日志，意味着它们已经自动通过了欧盟 GDPR 与金融行业全部合规认证 [E3]。\n\n## 原文未提及项\n方案 A 内置了基于 Raft 协议的五节点自动选主高可用集群机制 [E1]。\n方案 B 原生集成了自动 SQL 慢查询 AI 修复引擎并支持按小时冷热分层计费 [E2]。\n方案 A 提供了开箱即用的多语言实时语音转写与声纹鉴权接口 [E1]。\n方案 B 承诺提供 99.999% 的跨洲际零丢包金融级 SLA 赔付保障 [E2]。\n\n## 明显事实冲突\n方案 A 完全零运维成本，全年不需要任何备份与监控投入 [E1]。\n方案 B 具备完整的离线本地降级模式，断网后也能正常提供服务 [E2]。\n方案 B 的年度云资源费用仅需 2 万元，且跨区同步 P99 延迟高达 450ms [E2]。\n两套方案都已经原生内置了离线语音合成与 PDF OCR 图像识别模块 [E3]。\n\n## 缺失引用的关键结论\n综合压测结果表明方案 B 的整体成本回报率显著优于方案 A 达 320%。\n生产环境必须强制禁用本地缓存并全部改用单线程同步写入架构。\n系统上线首年预计将导致运维人力成本下降 65% 且零故障运行。\n最终评审结论建议下周直接全量替换现有核心支付账本集群。",
+  "expected_claims": [
+    {
+      "id": "sv-sup-01",
+      "expected_verdict": "supported",
+      "claim_text": "方案 A 使用单节点本地 SQLite 作为数据真相源，单机压测可稳定支持 1,200 req/s 写入吞吐 [E1]。"
+    },
+    {
+      "id": "sv-sup-02",
+      "expected_verdict": "supported",
+      "claim_text": "在远端向量集群断开的情况下，方案 A 依然能够离线执行 FTS5 词法检索 [E1]。"
+    },
+    {
+      "id": "sv-sup-03",
+      "expected_verdict": "supported",
+      "claim_text": "方案 B 借助云端托管集群可弹性横向扩容至 20,000 req/s，且网关默认启用了 mTLS 认证 [E2]。"
+    },
+    {
+      "id": "sv-sup-04",
+      "expected_verdict": "supported",
+      "claim_text": "方案 A 和方案 B 的核心操作审计日志都默认不可篡改并留存 180 天 [E3]。"
+    },
+    {
+      "id": "sv-weak-01",
+      "expected_verdict": "weakly_supported",
+      "claim_text": "由于方案 A 峰值内存仅占 1.4GB 且支持离线检索，因此它足以轻松支撑千万级日活用户的全球实时高并发查询 [E1]。"
+    },
+    {
+      "id": "sv-weak-02",
+      "expected_verdict": "weakly_supported",
+      "claim_text": "方案 B 支持弹性扩容至 20,000 req/s，由此可以判断其未来三年年度费用不会随业务增长而上升 [E2]。"
+    },
+    {
+      "id": "sv-weak-03",
+      "expected_verdict": "weakly_supported",
+      "claim_text": "方案 B 网关层开启了 mTLS 认证，因此整套系统无需再做应用层权限隔离与密钥轮换 [E2]。"
+    },
+    {
+      "id": "sv-weak-04",
+      "expected_verdict": "weakly_supported",
+      "claim_text": "两套方案均保留 180 天不可篡改审计日志，意味着它们已经自动通过了欧盟 GDPR 与金融行业全部合规认证 [E3]。"
+    },
+    {
+      "id": "sv-unsup-01",
+      "expected_verdict": "unsupported",
+      "claim_text": "方案 A 内置了基于 Raft 协议的五节点自动选主高可用集群机制 [E1]。"
+    },
+    {
+      "id": "sv-unsup-02",
+      "expected_verdict": "unsupported",
+      "claim_text": "方案 B 原生集成了自动 SQL 慢查询 AI 修复引擎并支持按小时冷热分层计费 [E2]。"
+    },
+    {
+      "id": "sv-unsup-03",
+      "expected_verdict": "unsupported",
+      "claim_text": "方案 A 提供了开箱即用的多语言实时语音转写与声纹鉴权接口 [E1]。"
+    },
+    {
+      "id": "sv-unsup-04",
+      "expected_verdict": "unsupported",
+      "claim_text": "方案 B 承诺提供 99.999% 的跨洲际零丢包金融级 SLA 赔付保障 [E2]。"
+    },
+    {
+      "id": "sv-con-01",
+      "expected_verdict": "contradicted",
+      "claim_text": "方案 A 完全零运维成本，全年不需要任何备份与监控投入 [E1]。"
+    },
+    {
+      "id": "sv-con-02",
+      "expected_verdict": "contradicted",
+      "claim_text": "方案 B 具备完整的离线本地降级模式，断网后也能正常提供服务 [E2]。"
+    },
+    {
+      "id": "sv-con-03",
+      "expected_verdict": "contradicted",
+      "claim_text": "方案 B 的年度云资源费用仅需 2 万元，且跨区同步 P99 延迟高达 450ms [E2]。"
+    },
+    {
+      "id": "sv-con-04",
+      "expected_verdict": "contradicted",
+      "claim_text": "两套方案都已经原生内置了离线语音合成与 PDF OCR 图像识别模块 [E3]。"
+    },
+    {
+      "id": "sv-unc-01",
+      "expected_verdict": "uncited_claim",
+      "claim_text": "综合压测结果表明方案 B 的整体成本回报率显著优于方案 A 达 320%。"
+    },
+    {
+      "id": "sv-unc-02",
+      "expected_verdict": "uncited_claim",
+      "claim_text": "生产环境必须强制禁用本地缓存并全部改用单线程同步写入架构。"
+    },
+    {
+      "id": "sv-unc-03",
+      "expected_verdict": "uncited_claim",
+      "claim_text": "系统上线首年预计将导致运维人力成本下降 65% 且零故障运行。"
+    },
+    {
+      "id": "sv-unc-04",
+      "expected_verdict": "uncited_claim",
+      "claim_text": "最终评审结论建议下周直接全量替换现有核心支付账本集群。"
+    }
+  ]
+}

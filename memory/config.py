@@ -45,9 +45,9 @@ class MemoryConfig(BaseModel):
     extraction_max_tokens: PositiveInt = 2048
     #候选提取的超时时间，单位为秒
     extraction_timeout_seconds: Annotated[float, Field(gt=0, allow_inf_nan=False)] = 15
-    #回答风格和语言默认读取
+    #姓名、回答风格和语言默认读取
     recall_preference_keys: tuple[NonEmptyText, ...] = (
-        "user.preference.answer_style", "user.preference.language",
+        "user.profile.name", "user.preference.answer_style", "user.preference.language",
     )
 
     #把下面方法注册为字段校验器，校验 recall_preference_keys 字段

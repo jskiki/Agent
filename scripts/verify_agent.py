@@ -328,8 +328,762 @@ def run_report_task_acceptance():
             archive.save(session.scope.user_id, session.scope.session_id, old_payload)
         session.refresh()
         require("old_archive_compatible", session.receipts[ordinary.turn_id].task is None)
+    v1_checks, v1_calls = _run_v1_map_pipeline_acceptance()
+    checks.update({f"v1_{k}": v for k, v in v1_checks.items()})
+    v2_checks, v2_calls = _run_v2_map_reduce_acceptance()
+    checks.update({f"v2_{k}": v for k, v in v2_checks.items()})
+    v3_checks, v3_calls = _run_v3_semantic_verifier_acceptance()
+    checks.update({f"v3_{k}": v for k, v in v3_checks.items()})
     return {"status": "passed", "mode": "offline", "checks": checks, "checks_passed": len(checks),
-            "model_requests": 0, "scripted_model_calls": len(requests), "temporary_storage_cleaned": not root.exists()}
+            "model_requests": 0, "scripted_model_calls": len(requests) + v1_calls + v2_calls + v3_calls,
+            "temporary_storage_cleaned": not root.exists()}
+
+
+def _run_v1_map_pipeline_acceptance():
+    """确定性离线验证 V1：分片切分、防造假证据工具、并行 Map、断点续跑、取消与证据复核。"""
+    from threading import Event, Lock
+    from application.report_pipeline import plan_task_shards, run_map_stage
+    from application.report_task import DocumentSelection, ReportTask, ReportTaskRequest, merge_intervals
+    from infrastructure.storage.sqlite_store import SQLiteStore
+    from llms import LLMResponse, TokenUsage, ToolCall
+    from rag.indexer import DocumentIndexer
+    from rag.repository import RAGRepository
+    from tools.document_tool import DocumentReadTool
+    from tools.evidence_tool import EvidenceEmitTool, EvidenceInspectTool, MarkIrrelevantTool, ShardReadLedger
+    from tools.types import ToolExecution
+
+    checks: dict[str, bool] = {}
+
+    def require(name, condition):
+        checks[name] = bool(condition)
+        if not condition:
+            raise AssertionError("v1_" + name)
+
+    with tempfile.TemporaryDirectory(prefix="report-v1-map-") as directory:
+        db_path = Path(directory) / "v1.db"
+        user_id, session_id = "map-user", "map-session"
+        with SQLiteStore(db_path) as sql:
+            repo = RAGRepository(sql)
+            indexer = DocumentIndexer(repo, user_id=user_id)
+            doc_a_lines = [f"A-Line-{i:03d}: 方案A指标编号ALPHA_{i:03d}，延迟稳定。\n" for i in range(1, 501)]
+            doc_a = indexer.ingest_bytes("".join(doc_a_lines).encode("utf-8"), filename="alpha.md", source="upload:alpha.md")
+            long_single = "方案B单行超长明细：" + ("条目B" * 5000) + "。关键风险：需要公网连接。\n"
+            doc_b = indexer.ingest_bytes(
+                ("# 方案 B\n" + long_single + "结论：方案B适合联网部署。\n").encode("utf-8"),
+                filename="beta.md", source="upload:beta.md",
+            )
+            doc_c = indexer.ingest_bytes(
+                "本文件仅记录办公室保洁排班与茶水间采购清单，不包含任何技术方案内容。\n".encode("utf-8"),
+                filename="irrelevant.md", source="upload:irrelevant.md",
+            )
+            request = ReportTaskRequest(
+                objective="比较方案A与方案B的差异和风险",
+                documents=(
+                    DocumentSelection(document_id=doc_a.document_id),
+                    DocumentSelection(document_id=doc_b.document_id),
+                    DocumentSelection(document_id=doc_c.document_id),
+                ),
+                required_sections=("差异", "风险", "建议"),
+                execution_mode="map_reduce",
+            )
+            task = ReportTask.capture(request, repo, user_id=user_id)
+            total_chars = sum(s.end_char - s.start_char for s in task.sources)
+            require("breaks_24k_ceiling", total_chars > 24_000)
+
+            shards = plan_task_shards(task, repo, user_id=user_id, max_shard_chars=4_000)
+            require("multiple_shards_planned", len(shards) >= 5)
+            for source in task.sources:
+                doc_shards = [s for s in shards if s.document_id == source.document_id]
+                require("shard_coverage_" + source.filename,
+                        merge_intervals((s.start_char, s.end_char) for s in doc_shards)
+                        == ((source.start_char, source.end_char),))
+                require("shard_contiguous_" + source.filename,
+                        all(doc_shards[i].end_char == doc_shards[i + 1].start_char
+                            and doc_shards[i].end_line + 1 == doc_shards[i + 1].start_line
+                            for i in range(len(doc_shards) - 1)))
+
+            # 2. 防造假证据工具单测
+            first_shard = shards[0]
+            ledger = ShardReadLedger(first_shard)
+            emit = EvidenceEmitTool(ledger, required_sections=request.required_sections, repository=repo, user_id=user_id)
+            irrel = MarkIrrelevantTool(ledger)
+            read_tool = DocumentReadTool(repo, user_id=user_id, sources=(first_shard.to_source_snapshot(),))
+
+            # 未读分片时禁止提交证据或标记无关
+            require("emit_rejects_unread_citation",
+                    json.loads(emit.run({"section": "差异", "claim_summary": "摘要",
+                                         "source_citation": "[R1]", "exact_quote": "方案A"}))["error"] == "citation_not_found")
+            require("irrelevant_rejects_unread_shard",
+                    json.loads(irrel.run({"reason": "无关"}))["error"] == "shard_not_fully_read")
+
+            # 被截断的阅读收据不能入账
+            raw_page = read_tool.run({"document_id": first_shard.document_id, "revision": first_shard.revision,
+                                      "start_line": first_shard.start_line, "end_line": first_shard.end_line})
+            ledger.capture(ToolExecution("document_read", "{}", raw_page, "success", truncated=True))
+            require("truncated_receipt_ignored", not ledger.excerpts and not ledger.fully_read)
+
+            # 正常读取入账
+            ledger.capture(ToolExecution("document_read", "{}", raw_page, "success", truncated=False))
+            require("ledger_tracks_full_shard", ledger.fully_read)
+
+            # 篡改一个字的摘录被拒绝
+            require("emit_rejects_fabricated_quote",
+                    json.loads(emit.run({"section": "差异", "claim_summary": "摘要",
+                                         "source_citation": "[R1]", "exact_quote": "方案A指标编号ALPHA_999，不存在"}))["error"] == "quote_not_found")
+            # 非法章节被拒绝
+            require("emit_rejects_invalid_section",
+                    json.loads(emit.run({"section": "未定义章节", "claim_summary": "摘要",
+                                         "source_citation": "[R1]", "exact_quote": "方案A指标编号ALPHA_001"}))["error"] == "invalid_section")
+            # 真实逐字摘录通过并精确反算行号与字符位置
+            ok_emit = json.loads(emit.run({"section": "差异", "claim_summary": "方案A第10行指标稳定",
+                                           "source_citation": "[R1]", "exact_quote": "A-Line-010: 方案A指标编号ALPHA_010，延迟稳定。"}))
+            require("emit_accepts_verbatim_quote",
+                    ok_emit["ok"] is True and ok_emit["result"]["start_line"] == 10 and ok_emit["result"]["end_line"] == 10)
+            dup_emit = json.loads(emit.run({"section": "差异", "claim_summary": "重复提交",
+                                            "source_citation": "[R1]", "exact_quote": "A-Line-010: 方案A指标编号ALPHA_010，延迟稳定。"}))
+            require("emit_deduplicates_same_quote", dup_emit["ok"] is True and dup_emit["result"]["deduplicated"] is True)
+            require("irrelevant_rejects_after_evidence",
+                    json.loads(irrel.run({"reason": "反悔"}))["error"] == "already_has_evidence")
+
+        # 3. 并行 Map 执行 + 故障注入 + 断点续跑零重放
+        call_lock = Lock()
+        calls_per_shard: dict[str, int] = {}
+        fail_target = shards[1].shard_id
+        should_fail = {"enabled": True}
+
+        class ScriptedReaderModel:
+            def complete(self, messages, **options):
+                user_msg = next(row["content"] for row in messages if row["role"] == "user")
+                payload = json.loads(user_msg.rsplit("\n", 1)[1])
+                shard_data = payload["shard"]
+                sid = shard_data["shard_id"]
+                with call_lock:
+                    calls_per_shard[sid] = calls_per_shard.get(sid, 0) + 1
+                if should_fail["enabled"] and sid == fail_target:
+                    raise RuntimeError("injected shard network error")
+                tool_outputs = [json.loads(row["content"]) for row in messages if row["role"] == "tool"]
+                reads = [data for data in tool_outputs if data.get("ok") is True and "reading" in data]
+                emitted = any(data.get("ok") is True and isinstance(data.get("result"), dict)
+                              and ("card_id" in data["result"] or data["result"].get("status") == "marked_irrelevant")
+                              for data in tool_outputs)
+                if not reads:
+                    args = {"document_id": shard_data["document_id"], "revision": shard_data["revision"],
+                            "start_line": shard_data["start_line"], "end_line": shard_data["end_line"],
+                            "read_mode": "complete"}
+                    return LLMResponse(id="r1", model="scripted", content=None, finish_reason="tool_calls",
+                        tool_calls=(ToolCall(uuid4().hex, "document_read", json.dumps(args)),),
+                        usage=TokenUsage(10, 5, 15))
+                if reads[-1].get("has_more"):
+                    return LLMResponse(id="r2", model="scripted", content=None, finish_reason="tool_calls",
+                        tool_calls=(ToolCall(uuid4().hex, "document_read",
+                                             json.dumps(reads[-1]["reading"]["next_arguments"])),),
+                        usage=TokenUsage(10, 5, 15))
+                if not emitted:
+                    if shard_data["filename"] == "irrelevant.md":
+                        call = ToolCall(uuid4().hex, "mark_irrelevant", json.dumps({"reason": "仅为行政排班，与技术方案无关"}, ensure_ascii=False))
+                        return LLMResponse(id="r3", model="scripted", content=None, finish_reason="tool_calls",
+                            tool_calls=(call,), usage=TokenUsage(10, 5, 15))
+                    # 从真实读到的最后一页提取精确原话
+                    page = reads[-1]["results"][0]
+                    quote_line = next(line for line in page["content"].splitlines() if line.strip())
+                    if "关键风险：需要公网连接。" in page["content"]:
+                        quote_line = "关键风险：需要公网连接。"
+                    args = {
+                        "section": "风险" if "风险" in quote_line else "差异",
+                        "claim_summary": f"来自 {shard_data['filename']} 的关键事实",
+                        "source_citation": page["citation"],
+                        "exact_quote": quote_line[:200],
+                    }
+                    return LLMResponse(id="r4", model="scripted", content=None, finish_reason="tool_calls",
+                        tool_calls=(ToolCall(uuid4().hex, "evidence_emit", json.dumps(args, ensure_ascii=False)),),
+                        usage=TokenUsage(12, 8, 20))
+                return LLMResponse(id="r5", model="scripted", content="分片已完成。", finish_reason="stop",
+                    usage=TokenUsage(8, 4, 12))
+
+            def close(self):
+                pass
+
+        events = []
+        turn_id = "map-turn-1"
+        first_run = run_map_stage(
+            task, shards, db_path=db_path, user_id=user_id, session_id=session_id,
+            turn_id=turn_id, llm_factory=ScriptedReaderModel, max_workers=3,
+            on_progress=lambda kind, details: events.append((kind, details)),
+        )
+        require("partial_failure_reported",
+                first_run.status == "failed" and first_run.failed_shards == 1
+                and first_run.completed_shards == len(shards) - 1 and first_run.reused_shards == 0)
+        require("progress_events_emitted",
+                any(k == "plan_created" for k, _ in events)
+                and any(k == "shard_failed" for k, _ in events)
+                and any(k == "shard_completed" for k, _ in events))
+
+        snapshot_calls = dict(calls_per_shard)
+        should_fail["enabled"] = False
+        resumed = run_map_stage(
+            task, shards, db_path=db_path, user_id=user_id, session_id=session_id,
+            turn_id=turn_id, llm_factory=ScriptedReaderModel, max_workers=3,
+        )
+        require("resume_reuses_completed_shards",
+                resumed.status == "completed" and resumed.reused_shards == len(shards) - 1
+                and resumed.completed_shards == len(shards) and resumed.failed_shards == 0)
+        require("reused_shards_zero_extra_calls",
+                all(calls_per_shard[s.shard_id] == snapshot_calls[s.shard_id]
+                    for s in shards if s.shard_id != fail_target))
+        require("failed_shard_retried_and_passed", calls_per_shard[fail_target] > snapshot_calls[fail_target])
+        require("all_shards_fully_read", all(item.fully_read for item in resumed.shards))
+        require("irrelevant_shard_recorded",
+                any(item.shard.filename == "irrelevant.md" and item.irrelevant_reason is not None
+                    for item in resumed.shards))
+        require("global_evidence_numbered",
+                len(resumed.evidence) >= 4
+                and [card.citation for card in resumed.evidence] == [f"[E{i}]" for i in range(1, len(resumed.evidence) + 1)])
+        require("token_usage_aggregated", resumed.total_tokens > 0 and resumed.total_tokens == resumed.prompt_tokens + resumed.completion_tokens)
+
+        # 4. EvidenceInspectTool 原文扩展复核
+        with SQLiteStore(db_path, read_only=True) as sql:
+            repo_ro = RAGRepository(sql, initialize=False)
+            inspect_tool = EvidenceInspectTool(repo_ro, user_id=user_id, evidence=resumed.evidence)
+            inspected = json.loads(inspect_tool.run({"evidence_ids": ["E1", "[E2]", "[E999]"], "context_lines": 2}))
+            require("evidence_inspect_returns_context",
+                    inspected["ok"] is True and len(inspected["results"]) == 2
+                    and inspected["missing"] == ["[E999]"]
+                    and all(row["exact_quote"] in row["context_content"] for row in inspected["results"]))
+
+        # 5. 协作取消检查
+        cancel = Event()
+        cancel.set()
+        cancelled_run = run_map_stage(
+            task, shards, db_path=db_path, user_id=user_id, session_id=session_id,
+            turn_id="map-turn-cancelled", llm_factory=ScriptedReaderModel, max_workers=2,
+            cancellation=cancel,
+        )
+        require("cooperative_cancellation", cancelled_run.status == "cancelled" and cancelled_run.completed_shards == 0)
+
+        # 6. 资料版本漂移阻止复用旧分片
+        with SQLiteStore(db_path) as sql:
+            DocumentIndexer(RAGRepository(sql), user_id=user_id).ingest_bytes(
+                b"Changed alpha content\n", filename="alpha.md", source="upload:alpha.md",
+            )
+        try:
+            run_map_stage(task, shards, db_path=db_path, user_id=user_id, session_id=session_id,
+                          turn_id=turn_id, llm_factory=ScriptedReaderModel, max_workers=2)
+            require("source_drift_blocks_map_stage", False)
+        except ValueError:
+            require("source_drift_blocks_map_stage", True)
+        with SQLiteStore(db_path, read_only=True) as sql:
+            inspect_stale = EvidenceInspectTool(RAGRepository(sql, initialize=False), user_id=user_id, evidence=resumed.evidence)
+            alpha_card = next(c for c in resumed.evidence if c.filename == "alpha.md")
+            stale_res = json.loads(inspect_stale.run({"evidence_ids": [alpha_card.citation]}))
+            require("evidence_inspect_blocks_changed_doc", stale_res["ok"] is False and stale_res["error"] == "document_changed")
+
+    return checks, sum(calls_per_shard.values())
+
+
+def _run_v2_map_reduce_acceptance():
+    """确定性离线验证 V2：端到端自动 Map-Reduce、Direct/分层 Reduce、AgentService 续跑与双模式硬验收反例。"""
+    from dataclasses import asdict
+    from threading import Lock
+    from application.report_task import DocumentSelection, ReportTaskRequest
+    from application.run_progress import event_row
+    from infrastructure.storage.session_store import SessionStore
+    from infrastructure.storage.sqlite_store import SQLiteStore
+    from llms import LLMResponse, TokenUsage, ToolCall
+
+    checks: dict[str, bool] = {}
+
+    def require(name, condition):
+        checks[name] = bool(condition)
+        if not condition:
+            raise AssertionError("v2_" + name)
+
+    def refused(name, operation):
+        try:
+            operation()
+        except ValueError:
+            require(name, True)
+        else:
+            require(name, False)
+
+    call_lock = Lock()
+    calls_by_key: dict[str, int] = {}
+
+    def make_model(*, reduce_mode_behavior="normal", fail_shard_index=None, fail_flag=None):
+        class UnifiedMapReduceModel:
+            def complete(self, messages, **options):
+                user_msg = next(row["content"] for row in messages if row["role"] == "user")
+                payload = json.loads(user_msg.rsplit("\n", 1)[1])
+                tool_outputs = [json.loads(row["content"]) for row in messages if row["role"] == "tool"]
+
+                # 分支 1：Map Reader Subagent
+                if "shard" in payload:
+                    shard_data = payload["shard"]
+                    key = "shard:" + shard_data["shard_id"]
+                    with call_lock:
+                        calls_by_key[key] = calls_by_key.get(key, 0) + 1
+                    if (fail_flag is not None and fail_flag["enabled"]
+                            and shard_data["shard_index"] == fail_shard_index):
+                        raise RuntimeError("injected map shard failure")
+                    reads = [data for data in tool_outputs if data.get("ok") is True and "reading" in data]
+                    emitted = any(data.get("ok") is True and isinstance(data.get("result"), dict)
+                                  and ("card_id" in data["result"] or data["result"].get("status") == "marked_irrelevant")
+                                  for data in tool_outputs)
+                    if not reads:
+                        args = {"document_id": shard_data["document_id"], "revision": shard_data["revision"],
+                                "start_line": shard_data["start_line"], "end_line": shard_data["end_line"],
+                                "read_mode": "complete"}
+                        return LLMResponse(id="m1", model="offline-v2", content=None, finish_reason="tool_calls",
+                            tool_calls=(ToolCall(uuid4().hex, "document_read", json.dumps(args)),),
+                            usage=TokenUsage(10, 5, 15))
+                    if reads[-1].get("has_more"):
+                        return LLMResponse(id="m2", model="offline-v2", content=None, finish_reason="tool_calls",
+                            tool_calls=(ToolCall(uuid4().hex, "document_read",
+                                                 json.dumps(reads[-1]["reading"]["next_arguments"])),),
+                            usage=TokenUsage(10, 5, 15))
+                    if not emitted:
+                        if shard_data["filename"] == "irrelevant.md":
+                            return LLMResponse(id="m3", model="offline-v2", content=None, finish_reason="tool_calls",
+                                tool_calls=(ToolCall(uuid4().hex, "mark_irrelevant",
+                                                     json.dumps({"reason": "仅为行政记录，不含技术方案内容"}, ensure_ascii=False)),),
+                                usage=TokenUsage(8, 4, 12))
+                        page = reads[-1]["results"][0]
+                        quote = next(line for line in page["content"].splitlines() if line.strip())
+                        if "关键风险：需要公网连接。" in page["content"]:
+                            quote = "关键风险：需要公网连接。"
+                        section = "风险" if "风险" in quote else ("建议" if shard_data["shard_index"] % 2 == 1 else "差异")
+                        args = {"section": section, "claim_summary": f"来自 {shard_data['filename']} 的关键依据",
+                                "source_citation": page["citation"], "exact_quote": quote[:200]}
+                        return LLMResponse(id="m4", model="offline-v2", content=None, finish_reason="tool_calls",
+                            tool_calls=(ToolCall(uuid4().hex, "evidence_emit", json.dumps(args, ensure_ascii=False)),),
+                            usage=TokenUsage(12, 8, 20))
+                    return LLMResponse(id="m5", model="offline-v2", content="分片提取完成。", finish_reason="stop",
+                        usage=TokenUsage(6, 4, 10))
+
+                # 分支 2：Hierarchical Section Writer
+                if payload.get("stage") == "reduce_section":
+                    section = payload["target_section"]
+                    key = "section:" + section
+                    with call_lock:
+                        calls_by_key[key] = calls_by_key.get(key, 0) + 1
+                    cites = " ".join(card["citation"] for card in payload["evidence"])
+                    return LLMResponse(
+                        id="s1", model="offline-v2",
+                        content=f"## {section}\n\n基于核验证据对 {section} 的完整分析结论 {cites}。",
+                        finish_reason="stop", usage=TokenUsage(15, 10, 25),
+                    )
+
+                # 分支 3：Direct Reduce Synthesizer
+                with call_lock:
+                    calls_by_key["reduce_direct"] = calls_by_key.get("reduce_direct", 0) + 1
+                inspected = any("results" in data and isinstance(data.get("results"), list)
+                                and data["results"] and "context_content" in data["results"][0]
+                                for data in tool_outputs if isinstance(data, dict))
+                written = any(data.get("ok") is True and isinstance(data.get("result"), dict)
+                              and data["result"].get("status") == "saved" for data in tool_outputs)
+                requested = any(data.get("ok") is True and data.get("status") == "needs_input"
+                                for data in tool_outputs)
+                if written or requested:
+                    return LLMResponse(id="r_done", model="offline-v2", content="报告任务已交付，请验收。",
+                        finish_reason="stop", usage=TokenUsage(8, 4, 12))
+                if reduce_mode_behavior == "needs_input":
+                    return LLMResponse(id="r_gap", model="offline-v2", content=None, finish_reason="tool_calls",
+                        tool_calls=(ToolCall(uuid4().hex, "request_materials",
+                                             json.dumps({"reason": "缺少压测与费用数据"}, ensure_ascii=False)),),
+                        usage=TokenUsage(10, 6, 16))
+                if not inspected and payload["evidence"]:
+                    return LLMResponse(id="r_insp", model="offline-v2", content=None, finish_reason="tool_calls",
+                        tool_calls=(ToolCall(uuid4().hex, "evidence_inspect",
+                                             json.dumps({"evidence_ids": [payload["evidence"][0]["citation"]], "context_lines": 2})),),
+                        usage=TokenUsage(10, 6, 16))
+                cites = [card["citation"] for card in payload["evidence"]]
+                cite_str = " ".join(cites)
+                if reduce_mode_behavior == "unknown_e_citation":
+                    cite_str += " [E999]"
+                elif reduce_mode_behavior == "leaked_r_citation":
+                    cite_str += " [R1]"
+                elif reduce_mode_behavior == "uncited_doc":
+                    first_doc = payload["evidence"][0]["document_id"]
+                    cite_str = " ".join(card["citation"] for card in payload["evidence"] if card["document_id"] == first_doc)
+                sections = payload["required_sections"]
+                if reduce_mode_behavior == "empty_e_section":
+                    content = "\n\n".join(f"## {name}\n{cite_str}" for name in sections)
+                else:
+                    content = "\n\n".join(f"## {name}\n基于全量核验证据的分析结论 {cite_str}。" for name in sections)
+                return LLMResponse(id="r_write", model="offline-v2", content=None, finish_reason="tool_calls",
+                    tool_calls=(ToolCall(uuid4().hex, "report_write", json.dumps({
+                        "filename": payload["filename"], "format": "markdown", "content": content,
+                    }, ensure_ascii=False)),),
+                    usage=TokenUsage(20, 15, 35))
+
+            def close(self):
+                pass
+
+        return UnifiedMapReduceModel
+
+    with tempfile.TemporaryDirectory(prefix="report-v2-e2e-") as directory:
+        root = Path(directory)
+        workspace = AcceptanceWorkspace()
+        session = workspace.activate("v2-user", "v2-session", str(root / "v2.db"))
+        service = AgentService(llm_factory=make_model(), map_shard_chars=5_000, map_max_workers=3)
+
+        doc_a = service.ingest_document(
+            session, "".join(f"A-Line-{i:03d}: 方案A本地延迟稳定指标_{i:03d}。\n" for i in range(1, 520)).encode(),
+            filename="alpha.md",
+        )
+        doc_b = service.ingest_document(
+            session, ("# 方案 B\n方案B超长说明：" + ("数据B" * 5000) + "。关键风险：需要公网连接。\n结论：联网部署。\n").encode(),
+            filename="beta.md",
+        )
+        doc_c = service.ingest_document(
+            session, "办公室保洁排班与茶水间物品清单。\n".encode(), filename="irrelevant.md",
+        )
+        request = ReportTaskRequest(
+            objective="比较方案A与方案B的差异与风险并提出建议",
+            documents=(
+                DocumentSelection(document_id=doc_a["document_id"]),
+                DocumentSelection(document_id=doc_b["document_id"]),
+                DocumentSelection(document_id=doc_c["document_id"]),
+            ),
+            required_sections=("差异", "风险", "建议"),
+            execution_mode="auto",
+        )
+
+        # 显式 single 模式仍拒绝 >24,000 字符
+        single_req = request.model_copy(update={"execution_mode": "single"})
+        refused("single_mode_still_enforces_24k", lambda: service.run_report_task(session, single_req))
+
+        # 1. 自动切换 Map-Reduce + Direct Reduce + 无关文档豁免 + 人工审核 + 重启恢复
+        live_events = []
+        rec = service.run_report_task(session, request, turn_id="v2-direct", on_event=lambda e: live_events.append(e))
+        require("auto_switches_to_map_reduce", rec.task["resolved_mode"] == "map_reduce" and len(rec.task["shards"]) >= 5)
+        require("direct_reduce_passes_hard_checks",
+                rec.state == "completed" and rec.verification["status"] == "needs_review"
+                and rec.map_stage["reduce_mode"] == "direct" and rec.map_stage["completed_shards"] == rec.map_stage["total_shards"])
+        require("direct_reduce_events_and_rows",
+                {"plan_created", "shard_started", "shard_completed", "reduce_started", "reduce_completed"}
+                <= {e.kind for e in live_events}
+                and all(event_row(asdict(e))["阶段"] for e in live_events))
+        payload_bytes = service.report_task_download(session, rec.turn_id, expected_id=rec.verification["id"])
+        require("appendix_has_evidence_and_irrelevant_doc",
+                b"report-task-sources" in payload_bytes
+                and "[E1]".encode() in payload_bytes
+                and "已完整核查但无直接相关证据的资料".encode() in payload_bytes
+                and b"irrelevant.md" in payload_bytes)
+        service.review_report_task(session, rec.turn_id, expected_id=rec.verification["id"], action="approve", comment="核对通过")
+        require("human_approval_passes_map_reduce", rec.verification["status"] == "passed")
+        reopened = AcceptanceWorkspace().activate("v2-user", "v2-session", str(root / "v2.db"))
+        require("map_reduce_review_survives_restart", reopened.receipts["v2-direct"].verification["status"] == "passed")
+        refused("cannot_resume_passed_task", lambda: service.resume_report_task(session, "v2-direct"))
+
+        # 2. 分片失败 + 同 turn_id 提交重放不重跑 + 显式 resume_report_task 零重放续跑
+        calls_by_key.clear()
+        fail_flag = {"enabled": True}
+        service.llm_factory = make_model(fail_shard_index=1, fail_flag=fail_flag)
+        failed_rec = service.run_report_task(session, request, turn_id="v2-resumable")
+        require("map_failure_blocks_reduce",
+                failed_rec.state == "failed" and failed_rec.verification["status"] == "failed"
+                and failed_rec.map_stage["failed_shards"] == 1 and failed_rec.map_stage["reduce_mode"] == "none")
+        calls_after_fail = dict(calls_by_key)
+        service.run_report_task(session, request, turn_id="v2-resumable")
+        require("submit_replay_does_not_rerun", calls_by_key == calls_after_fail)
+
+        fail_flag["enabled"] = False
+        resumed_rec = service.resume_report_task(session, "v2-resumable")
+        require("resume_reuses_and_completes",
+                resumed_rec.state == "completed" and resumed_rec.verification["status"] == "needs_review"
+                and resumed_rec.map_stage["reused_shards"] == resumed_rec.map_stage["total_shards"] - 1)
+        reused_shard_keys = [
+            "shard:" + s["shard_id"] for s in resumed_rec.task["shards"] if s["shard_index"] != 1
+        ]
+        require("resume_zero_calls_for_reused_shards",
+                all(calls_by_key[k] == calls_after_fail[k] for k in reused_shard_keys))
+
+        # 3. 分层章节 Reduce（超阈值自动按章节并发撰写 + 确定性组装落盘）
+        hier_service = AgentService(
+            llm_factory=make_model(), map_shard_chars=5_000, map_max_workers=3,
+            reduce_direct_max_chars=200,
+        )
+        hier_rec = hier_service.run_report_task(session, request, turn_id="v2-hierarchical")
+        require("hierarchical_reduce_completes",
+                hier_rec.state == "completed" and hier_rec.verification["status"] == "needs_review"
+                and hier_rec.map_stage["reduce_mode"] == "hierarchical")
+        hier_bytes = hier_service.report_task_download(session, hier_rec.turn_id, expected_id=hier_rec.verification["id"])
+        require("hierarchical_report_has_all_sections_and_appendix",
+                all(("## " + s).encode() in hier_bytes for s in ("差异", "风险", "建议"))
+                and b"report-task-sources" in hier_bytes)
+
+        # 4. 反例检查（假 [E999]、泄漏 [R1]、纯编号空章节、漏引有效文档、资料缺口）
+        for mode_name, expected_code in (
+            ("unknown_e_citation", "citations"),
+            ("leaked_r_citation", "citations"),
+            ("empty_e_section", "section:差异"),
+            ("uncited_doc", "cited_documents"),
+        ):
+            service.llm_factory = make_model(reduce_mode_behavior=mode_name)
+            bad = service.run_report_task(session, request, turn_id="v2-bad-" + mode_name)
+            require("rejects_" + mode_name,
+                    bad.verification["status"] == "failed"
+                    and any(c["code"] == expected_code and c["status"] == "failed" for c in bad.verification["checks"]))
+
+        service.llm_factory = make_model(reduce_mode_behavior="needs_input")
+        gap = service.run_report_task(session, request, turn_id="v2-needs-input")
+        require("reduce_needs_input", gap.verification["status"] == "needs_input")
+
+        # 5. 篡改分片证据正文 / 篡改磁盘报告 / 源文档更新均被拦截
+        service.llm_factory = make_model()
+        tamper_shard = service.run_report_task(session, request, turn_id="v2-tamper-shard")
+        with SQLiteStore(session.scope.db_path) as sql:
+            store = SessionStore(sql)
+            loaded = store.load_shards(session.scope.user_id, session.scope.session_id, tamper_shard.turn_id)
+            target_sid, target_payload = next((sid, p) for sid, p in loaded.items() if p["evidence_cards"])
+            target_payload["evidence_cards"][0]["exact_quote"] = "被篡改的假摘录"
+            store.save_shard(session.scope.user_id, session.scope.session_id, tamper_shard.turn_id,
+                             shard_id=target_sid, shard_index=target_payload["shard"]["shard_index"],
+                             status="completed", payload=target_payload)
+        service.recheck_report_task(session, tamper_shard.turn_id, expected_id=tamper_shard.verification["id"])
+        require("tampered_shard_quote_rejected", tamper_shard.verification["status"] == "failed")
+
+        tamper_file = service.run_report_task(session, request, turn_id="v2-tamper-file")
+        Path(tamper_file.verification["report"]["path"]).write_bytes(b"tampered markdown")
+        refused("tampered_map_reduce_file_blocked", lambda: service.report_task_download(
+            session, tamper_file.turn_id, expected_id=tamper_file.verification["id"]))
+        require("tampered_file_invalidates_map_reduce_verdict", tamper_file.verification["status"] == "failed")
+
+        drift_rec = service.run_report_task(session, request, turn_id="v2-source-drift")
+        service.ingest_document(session, b"Updated alpha content\n", filename="alpha.md")
+        service.review_report_task(session, drift_rec.turn_id, expected_id=drift_rec.verification["id"], action="approve")
+        require("source_drift_blocks_map_reduce_approval",
+                drift_rec.verification["status"] == "needs_input" and not drift_rec.task_reviews)
+
+    return checks, sum(calls_by_key.values())
+
+
+def _run_v3_semantic_verifier_acceptance():
+    """确定性离线验证 V3：论断抽取、Claim-Evidence 语义核验、反幻觉过滤、容错隔离与单轮按需核验。"""
+    from dataclasses import asdict
+    from threading import Lock
+    from application.report_task import DocumentSelection, ReportTaskRequest
+    from application.run_progress import event_row
+    from application.semantic_verifier import extract_report_claims
+    from llms import LLMResponse, TokenUsage, ToolCall
+
+    checks: dict[str, bool] = {}
+
+    def require(name, condition):
+        checks[name] = bool(condition)
+        if not condition:
+            raise AssertionError("v3_" + name)
+
+    # 1. 论断切分与代码围栏排除
+    sample_md = (
+        "## 差异\n"
+        "```python\n"
+        "# 围栏内假论断：延迟降低 99% [E1]\n"
+        "```\n"
+        "- 方案A使用本地数据库 [E1]。\n"
+        "- 整体性能提升 500%，并且完全免费。\n"
+        "## 建议\n"
+        "建议优先采用方案A [E1]。\n"
+    )
+    cited_list, uncited_list = extract_report_claims(sample_md)
+    require("extract_ignores_fences_and_splits_claims",
+            len(cited_list) == 2 and len(uncited_list) == 1
+            and all("围栏" not in c.claim_text for c in cited_list + uncited_list)
+            and "500%" in uncited_list[0].claim_text)
+
+    call_lock = Lock()
+    calls = {"count": 0}
+
+    def make_v3_model(*, fail_verifier=False):
+        class V3ScriptedModel:
+            def complete(self, messages, **options):
+                with call_lock:
+                    calls["count"] += 1
+                user_msg = next(row["content"] for row in messages if row["role"] == "user")
+                payload = json.loads(user_msg.rsplit("\n", 1)[1])
+                tool_outputs = [json.loads(row["content"]) for row in messages if row["role"] == "tool"]
+
+                # Map Reader
+                if "shard" in payload:
+                    shard_data = payload["shard"]
+                    reads = [d for d in tool_outputs if d.get("ok") is True and "reading" in d]
+                    emitted = any(d.get("ok") is True and isinstance(d.get("result"), dict) and "card_id" in d["result"]
+                                  for d in tool_outputs)
+                    if not reads:
+                        args = {"document_id": shard_data["document_id"], "revision": shard_data["revision"],
+                                "start_line": shard_data["start_line"], "end_line": shard_data["end_line"],
+                                "read_mode": "complete"}
+                        return LLMResponse(id="v3m1", model="v3", content=None, finish_reason="tool_calls",
+                            tool_calls=(ToolCall(uuid4().hex, "document_read", json.dumps(args)),),
+                            usage=TokenUsage(10, 5, 15))
+                    if reads[-1].get("has_more"):
+                        return LLMResponse(id="v3m2", model="v3", content=None, finish_reason="tool_calls",
+                            tool_calls=(ToolCall(uuid4().hex, "document_read",
+                                                 json.dumps(reads[-1]["reading"]["next_arguments"])),),
+                            usage=TokenUsage(10, 5, 15))
+                    if not emitted:
+                        page = reads[-1]["results"][0]
+                        quote = next(line for line in page["content"].splitlines() if line.strip() and not line.startswith("#"))
+                        args = {"section": "差异" if "方案A" in quote else "风险",
+                                "claim_summary": "原始方案事实",
+                                "source_citation": page["citation"], "exact_quote": quote}
+                        return LLMResponse(id="v3m3", model="v3", content=None, finish_reason="tool_calls",
+                            tool_calls=(ToolCall(uuid4().hex, "evidence_emit", json.dumps(args, ensure_ascii=False)),),
+                            usage=TokenUsage(10, 6, 16))
+                    return LLMResponse(id="v3m4", model="v3", content="读取完成。", finish_reason="stop",
+                        usage=TokenUsage(6, 4, 10))
+
+                # Single-mode report task (for on-demand audit test)
+                if "request" in payload and "sources" in payload:
+                    written = any(d.get("ok") is True and isinstance(d.get("result"), dict)
+                                  and d["result"].get("status") == "saved" for d in tool_outputs)
+                    if written:
+                        return LLMResponse(id="v3s_done", model="v3", content="单轮报告已保存。", finish_reason="stop")
+                    reads = [row for d in tool_outputs for row in d.get("results", []) if isinstance(d, dict)]
+                    if not reads:
+                        src = payload["sources"][0]
+                        return LLMResponse(id="v3s_read", model="v3", content=None, finish_reason="tool_calls",
+                            tool_calls=(ToolCall(uuid4().hex, "document_read", json.dumps({
+                                "document_id": src["document_id"], "revision": src["revision"],
+                                "start_line": src["start_line"], "end_line": src["end_line"],
+                            })),))
+                    cite = reads[0]["citation"]
+                    md = f"## 差异\n方案A成本较低且基于本地存储 {cite}。"
+                    return LLMResponse(id="v3s_write", model="v3", content=None, finish_reason="tool_calls",
+                        tool_calls=(ToolCall(uuid4().hex, "report_write", json.dumps({
+                            "filename": payload["request"]["filename"], "format": "markdown", "content": md,
+                        }, ensure_ascii=False)),))
+
+                # Direct Reduce
+                written = any(d.get("ok") is True and isinstance(d.get("result"), dict)
+                              and d["result"].get("status") == "saved" for d in tool_outputs)
+                if written:
+                    return LLMResponse(id="v3r_done", model="v3", content="报告已保存，待审核。", finish_reason="stop",
+                        usage=TokenUsage(8, 4, 12))
+                e1 = next(card["citation"] for card in payload["evidence"] if card["filename"] == "a.md")
+                e2 = next(card["citation"] for card in payload["evidence"] if card["filename"] == "b.md")
+                md = (
+                    "## 差异\n"
+                    f"方案A采用本地数据库且成本较低 {e1}。\n"
+                    f"方案A完全免费并支持多租户自动横向扩容 {e1}。\n"
+                    "## 风险\n"
+                    f"方案B需要公网连接 {e2}。\n"
+                    f"方案B内置离线语音合成模块 {e2}。\n"
+                    "整体系统性能提升 500% 且零运维成本。\n"
+                )
+                return LLMResponse(id="v3r_write", model="v3", content=None, finish_reason="tool_calls",
+                    tool_calls=(ToolCall(uuid4().hex, "report_write", json.dumps({
+                        "filename": payload["filename"], "format": "markdown", "content": md,
+                    }, ensure_ascii=False)),),
+                    usage=TokenUsage(20, 15, 35))
+
+            def complete_text(self, messages, **options):
+                with call_lock:
+                    calls["count"] += 1
+                if fail_verifier:
+                    raise RuntimeError("injected verifier outage")
+                payload = json.loads(messages[-1]["content"])
+                audits = []
+                for item in payload["claims"]:
+                    text = item["claim_text"]
+                    if "完全免费" in text:
+                        verdict, reason = "contradicted", "原文仅说明成本较低，未称免费，也未支持多租户自动扩容。"
+                    elif "离线语音合成" in text:
+                        verdict, reason = "unsupported", "引用原文中未提及任何语音合成功能。"
+                    else:
+                        verdict, reason = "supported", "与引用原文表述一致。"
+                    audits.append({
+                        "index": item["index"], "claim_text": text,
+                        "cited_ids": item["cited_ids"], "verdict": verdict, "reason": reason,
+                    })
+                # 故意注入一条编造的幻觉审稿输出，验证反幻觉后检会过滤掉它。
+                audits.append({
+                    "index": 99, "claim_text": "编造的不存在论断 [E1]",
+                    "cited_ids": ["[E1]"], "verdict": "contradicted", "reason": "幻觉注入测试",
+                })
+                return json.dumps({"audits": audits}, ensure_ascii=False)
+
+            def close(self):
+                pass
+
+        return V3ScriptedModel
+
+    with tempfile.TemporaryDirectory(prefix="report-v3-semantic-") as directory:
+        root = Path(directory)
+        workspace = AcceptanceWorkspace()
+        session = workspace.activate("v3-user", "v3-session", str(root / "v3.db"))
+        service = AgentService(llm_factory=make_v3_model(), map_shard_chars=2_000, map_max_workers=2)
+        doc_a = service.ingest_document(session, "# 方案 A\n方案A使用本地SQLite数据库，成本较低。\n".encode(), filename="a.md")
+        doc_b = service.ingest_document(session, "# 方案 B\n方案B使用远端云服务，需要公网连接。\n".encode(), filename="b.md")
+        req = ReportTaskRequest(
+            objective="对比方案A与方案B的差异和风险",
+            documents=(DocumentSelection(document_id=doc_a["document_id"]),
+                       DocumentSelection(document_id=doc_b["document_id"])),
+            required_sections=("差异", "风险"),
+            execution_mode="map_reduce",
+            semantic_audit=True,
+        )
+
+        # 2. 端到端 Map-Reduce + Layer 2 语义核验 + 反幻觉过滤 + 风险排序 + 人工审核保留
+        events = []
+        rec = service.run_report_task(session, req, turn_id="v3-audited", on_event=lambda e: events.append(e))
+        audit = rec.verification.get("semantic_audit")
+        require("semantic_audit_never_auto_passes", rec.verification["status"] == "needs_review")
+        require("semantic_audit_completed", audit is not None and audit["status"] == "completed")
+        require("semantic_audit_counts_accurate",
+                audit["counts"]["contradicted"] == 1
+                and audit["counts"]["unsupported"] == 1
+                and audit["counts"]["uncited_claim"] == 1
+                and audit["counts"]["supported"] == 2)
+        require("semantic_audit_discards_hallucinated_item", audit["discarded_items"] == 1)
+        require("semantic_audit_sorted_highest_risk_first", audit["audits"][0]["verdict"] == "contradicted")
+        require("semantic_audit_attaches_real_sqlite_excerpts",
+                bool(audit["audits"][0]["evidence_excerpts"])
+                and "成本较低" in audit["audits"][0]["evidence_excerpts"][0]["context_content"])
+        require("semantic_audit_events_and_rows",
+                {"semantic_audit_started", "semantic_audit_completed"} <= {e.kind for e in events}
+                and all(event_row(asdict(e))["阶段"] for e in events))
+
+        service.review_report_task(session, rec.turn_id, expected_id=rec.verification["id"], action="approve", comment="已复核风险项")
+        require("review_preserves_semantic_audit",
+                rec.verification["status"] == "passed"
+                and rec.verification.get("semantic_audit", {}).get("counts", {}).get("contradicted") == 1)
+        reopened = AcceptanceWorkspace().activate("v3-user", "v3-session", str(root / "v3.db"))
+        require("semantic_audit_survives_restart",
+                reopened.receipts["v3-audited"].verification["semantic_audit"]["status"] == "completed")
+
+        # 3. Verifier 异常隔离：不影响第一层硬验收结果
+        service.llm_factory = make_v3_model(fail_verifier=True)
+        err_rec = service.run_report_task(session, req, turn_id="v3-verifier-err")
+        require("verifier_error_isolated",
+                err_rec.verification["status"] == "needs_review"
+                and err_rec.verification["semantic_audit"]["status"] == "error"
+                and err_rec.verification["semantic_audit"]["error_type"] == "RuntimeError")
+
+        # 4. 单轮任务按需触发 run_report_semantic_audit + 过期版本号拒绝
+        service.llm_factory = make_v3_model(fail_verifier=False)
+        single_req = ReportTaskRequest(
+            objective="总结方案A",
+            documents=(DocumentSelection(document_id=doc_a["document_id"]),),
+            required_sections=("差异",),
+            execution_mode="single",
+            semantic_audit=False,
+        )
+        single_rec = service.run_report_task(session, single_req, turn_id="v3-single-ondemand")
+        require("single_without_audit_has_none", single_rec.verification.get("semantic_audit") is None)
+        old_vid = single_rec.verification["id"]
+        updated_ver = service.run_report_semantic_audit(session, single_rec.turn_id, expected_id=old_vid)
+        require("ondemand_audit_works_on_single_mode",
+                updated_ver["status"] == "needs_review"
+                and updated_ver["semantic_audit"]["status"] == "completed"
+                and updated_ver["semantic_audit"]["counts"]["supported"] == 1)
+        try:
+            service.run_report_semantic_audit(session, single_rec.turn_id, expected_id=old_vid)
+            require("ondemand_rejects_stale_expected_id", False)
+        except ValueError:
+            require("ondemand_rejects_stale_expected_id", True)
+
+    return checks, calls["count"]
 
 
 def main(argv=None):

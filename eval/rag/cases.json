@@ -1,0 +1,254 @@
+[
+  {
+    "id": "rag-kw-01",
+    "category": "exact_keyword",
+    "query": "ERR_GW_4291 错误码在什么情况下返回？",
+    "expected_source": "01_gateway_architecture.md",
+    "expected_evidence": "ERR_GW_4291"
+  },
+  {
+    "id": "rag-kw-02",
+    "category": "exact_keyword",
+    "query": "X-Yunqi-Timestamp 最大允许时钟偏移是多少？",
+    "expected_source": "01_gateway_architecture.md",
+    "expected_evidence": "ERR_GW_4019"
+  },
+  {
+    "id": "rag-kw-03",
+    "category": "exact_keyword",
+    "query": "pay_idempotency_key 冲突且 request_hash 不一致返回什么错误码？",
+    "expected_source": "02_payment_ledger_design.md",
+    "expected_evidence": "ERR_PAY_4092"
+  },
+  {
+    "id": "rag-kw-04",
+    "category": "exact_keyword",
+    "query": "ledger_outbox_events 的事件由谁投递到 Kafka？",
+    "expected_source": "02_payment_ledger_design.md",
+    "expected_evidence": "Relay Worker"
+  },
+  {
+    "id": "rag-kw-05",
+    "category": "exact_keyword",
+    "query": "混合检索中 rrf_k 和 candidate_multiplier 的默认参数是多少？",
+    "expected_source": "03_rag_knowledge_platform.md",
+    "expected_evidence": "rrf_k = 60"
+  },
+  {
+    "id": "rag-kw-06",
+    "category": "exact_keyword",
+    "query": "缓存防穿透使用的 __NULL_SENTINEL__ 占位对象 TTL 多久？",
+    "expected_source": "04_cache_consistency_spec.md",
+    "expected_evidence": "__NULL_SENTINEL__"
+  },
+  {
+    "id": "rag-kw-07",
+    "category": "exact_keyword",
+    "query": "OpenTelemetry 尾部采样对超过 1,000 毫秒的慢请求采样率是多少？",
+    "expected_source": "05_observability_slo.md",
+    "expected_evidence": "1,000 毫秒"
+  },
+  {
+    "id": "rag-kw-08",
+    "category": "exact_keyword",
+    "query": "PII 机密数据落库使用的 KMS 加密算法是什么？",
+    "expected_source": "06_security_compliance.md",
+    "expected_evidence": "AES-256-GCM"
+  },
+  {
+    "id": "rag-kw-09",
+    "category": "exact_keyword",
+    "query": "2025 Q4 支付故障中数据库连接池 max_active 被占满的值是多少？",
+    "expected_source": "07_incident_postmortem_2025q4.md",
+    "expected_evidence": "max_active = 120"
+  },
+  {
+    "id": "rag-kw-10",
+    "category": "exact_keyword",
+    "query": "金丝雀发布时容器发生几次 OOMKill 会触发自动回滚？",
+    "expected_source": "08_ci_cd_release_policy.md",
+    "expected_evidence": "OOMKill"
+  },
+  {
+    "id": "rag-sem-01",
+    "category": "semantic_paraphrase",
+    "query": "如果一个机房突然挂了，入口流量大概要多久才会全部切走？",
+    "expected_source": "01_gateway_architecture.md",
+    "expected_evidence": "15 秒内"
+  },
+  {
+    "id": "rag-sem-02",
+    "category": "semantic_paraphrase",
+    "query": "为什么账本里不让用小数存钱，而且主库宕机切备库会不会丢资金？",
+    "expected_source": "02_payment_ledger_design.md",
+    "expected_evidence": "RPO = 0"
+  },
+  {
+    "id": "rag-sem-03",
+    "category": "semantic_paraphrase",
+    "query": "远端向量库临时挂掉时，平台是怎么处理未同步文档和报错的？",
+    "expected_source": "03_rag_knowledge_platform.md",
+    "expected_evidence": "pending_jobs"
+  },
+  {
+    "id": "rag-sem-04",
+    "category": "semantic_paraphrase",
+    "query": "怎么防止大批数据在同一时刻一起过期把底层库压垮？",
+    "expected_source": "04_cache_consistency_spec.md",
+    "expected_evidence": "随机抖动"
+  },
+  {
+    "id": "rag-sem-05",
+    "category": "semantic_paraphrase",
+    "query": "要是某个热门商品的访问量高到把单个缓存节点打爆，系统怎么分摊？",
+    "expected_source": "04_cache_consistency_spec.md",
+    "expected_evidence": "16 个带后缀分片"
+  },
+  {
+    "id": "rag-sem-06",
+    "category": "semantic_paraphrase",
+    "query": "当服务可用性额度全部用光之后，研发团队还能继续上线新需求吗？",
+    "expected_source": "05_observability_slo.md",
+    "expected_evidence": "强制冻结"
+  },
+  {
+    "id": "rag-sem-07",
+    "category": "semantic_paraphrase",
+    "query": "同事办完离职手续后，系统最晚要在多长时间内把他的线上权限收回？",
+    "expected_source": "06_security_compliance.md",
+    "expected_evidence": "2 小时内"
+  },
+  {
+    "id": "rag-sem-08",
+    "category": "semantic_paraphrase",
+    "query": "大模型读到的外部文章里夹带私货命令它执行操作，安全规范怎么要求？",
+    "expected_source": "06_security_compliance.md",
+    "expected_evidence": "Untrusted Data"
+  },
+  {
+    "id": "rag-sem-09",
+    "category": "semantic_paraphrase",
+    "query": "去年双十一那次下单卡死事件，手机端为什么把原本的流量越搞越大？",
+    "expected_source": "07_incident_postmortem_2025q4.md",
+    "expected_evidence": "重试风暴"
+  },
+  {
+    "id": "rag-sem-10",
+    "category": "semantic_paraphrase",
+    "query": "周五下午下班前能顺手发一个普通的非紧急需求上线吗？",
+    "expected_source": "08_ci_cd_release_policy.md",
+    "expected_evidence": "周五 15:00"
+  },
+  {
+    "id": "rag-det-01",
+    "category": "specific_detail",
+    "query": "L0 写事务接口的读写超时时间和重试策略分别是什么？",
+    "expected_source": "01_gateway_architecture.md",
+    "expected_evidence": "2,500ms"
+  },
+  {
+    "id": "rag-det-02",
+    "category": "specific_detail",
+    "query": "下游实例被熔断隔离后，半开状态需要连续成功多少次才完全恢复？",
+    "expected_source": "01_gateway_architecture.md",
+    "expected_evidence": "连续 10 次成功"
+  },
+  {
+    "id": "rag-det-03",
+    "category": "specific_detail",
+    "query": "跨日切点产生的在途单边账超过多少小时未平账必须转人工工单？",
+    "expected_source": "02_payment_ledger_design.md",
+    "expected_evidence": "48 小时"
+  },
+  {
+    "id": "rag-det-04",
+    "category": "specific_detail",
+    "query": "知识库单个超长代码块的分块字符硬上限以及每次向量同步批量上限分别是多少？",
+    "expected_source": "03_rag_knowledge_platform.md",
+    "expected_evidence": "12,000 字符"
+  },
+  {
+    "id": "rag-det-05",
+    "category": "specific_detail",
+    "query": "支付核心账本的 28 天可用性 SLO 和 P99 延迟目标各是多少？",
+    "expected_source": "05_observability_slo.md",
+    "expected_evidence": "180ms"
+  },
+  {
+    "id": "rag-det-06",
+    "category": "specific_detail",
+    "query": "业务数据加密密钥 DEK 的轮换周期以及金融清算审计日志冷归档保留年限是多少？",
+    "expected_source": "06_security_compliance.md",
+    "expected_evidence": "90 天"
+  },
+  {
+    "id": "rag-det-07",
+    "category": "specific_detail",
+    "query": "故障整改后，单个第三方渠道最多允许占用总线程的比例以及重试预算上限是多少？",
+    "expected_source": "07_incident_postmortem_2025q4.md",
+    "expected_evidence": "15%"
+  },
+  {
+    "id": "rag-det-08",
+    "category": "specific_detail",
+    "query": "S 级大促前多少小时开始全站封网，且全量上线后旧镜像需保留多久？",
+    "expected_source": "08_ci_cd_release_policy.md",
+    "expected_evidence": "72 小时"
+  },
+  {
+    "id": "rag-na-01",
+    "category": "no_answer",
+    "query": "Kubernetes HPA 自动扩缩容的 CPU 阈值和最小副本数是怎么配置的？",
+    "expected_source": null,
+    "expected_evidence": null
+  },
+  {
+    "id": "rag-na-02",
+    "category": "no_answer",
+    "query": "GraphQL 联邦网关的 Subgraph 超时和 Schema 校验规则是什么？",
+    "expected_source": null,
+    "expected_evidence": null
+  },
+  {
+    "id": "rag-na-03",
+    "category": "no_answer",
+    "query": "MySQL InnoDB 的 buffer_pool_size 和 redo_log 大小配置标准是多少？",
+    "expected_source": null,
+    "expected_evidence": null
+  },
+  {
+    "id": "rag-na-04",
+    "category": "no_answer",
+    "query": "本地私有化部署大语言模型推理集群单卡 GPU 显存和 vLLM 批处理大小是多少？",
+    "expected_source": null,
+    "expected_evidence": null
+  },
+  {
+    "id": "rag-na-05",
+    "category": "no_answer",
+    "query": "Terraform 基础设施状态文件存放在哪个 AWS S3 桶并如何加锁？",
+    "expected_source": null,
+    "expected_evidence": null
+  },
+  {
+    "id": "rag-na-06",
+    "category": "no_answer",
+    "query": "苹果 APNs 推送证书的续期负责人和提前提醒天数是多少？",
+    "expected_source": null,
+    "expected_evidence": null
+  },
+  {
+    "id": "rag-na-07",
+    "category": "no_answer",
+    "query": "Elasticsearch 日志集群的冷热索引生命周期策略 ILM 分片数是多少？",
+    "expected_source": null,
+    "expected_evidence": null
+  },
+  {
+    "id": "rag-na-08",
+    "category": "no_answer",
+    "query": "微信小程序支付沙箱环境的测试商户号和回调域名白名单是什么？",
+    "expected_source": null,
+    "expected_evidence": null
+  }
+]

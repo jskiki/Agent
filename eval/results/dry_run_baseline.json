@@ -1,0 +1,1705 @@
+{
+  "generated_at": "2026-11-28T07:30:40.167353+00:00",
+  "mode": "dry_run",
+  "model": null,
+  "suites": {
+    "rag": {
+      "suite": "rag",
+      "status": "passed",
+      "cases": 36,
+      "docs": 8,
+      "dataset_sha256": "a68379cd46e17f297a3ca9916c8dd7d0a71caf4299d2ea7dd67ec58fca28e7f5",
+      "modes": {
+        "lexical": {
+          "categories": {
+            "exact_keyword": {
+              "queries": 10,
+              "correct": 10
+            },
+            "semantic_paraphrase": {
+              "queries": 10,
+              "correct": 9
+            },
+            "specific_detail": {
+              "queries": 8,
+              "correct": 8
+            },
+            "no_answer": {
+              "queries": 8,
+              "correct": 0
+            }
+          },
+          "queries": 36,
+          "answerable": 28,
+          "no_answer": 8,
+          "recall_at_k": 0.9642857142857143,
+          "mrr": 0.8958333333333334,
+          "no_answer_accuracy": 0.0,
+          "queries_with_errors": 0,
+          "details": [
+            {
+              "id": "rag-kw-01",
+              "query": "ERR_GW_4291 错误码在什么情况下返回？",
+              "category": "exact_keyword",
+              "expected_source": "01_gateway_architecture.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 2,
+                  "score": 11.790979566246884,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 1,
+                  "score": 8.908465935586424,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 2,
+                  "score": 4.423466877347487,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 3,
+                  "score": 2.9797325055906407,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 3,
+                  "score": 2.752218217982354,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-kw-02",
+              "query": "X-Yunqi-Timestamp 最大允许时钟偏移是多少？",
+              "category": "exact_keyword",
+              "expected_source": "01_gateway_architecture.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 1,
+                  "score": 21.724338570524175,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 4,
+                  "score": 3.2789090079276795,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 4,
+                  "score": 2.906152903497475,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 1,
+                  "score": 2.6000240347190986,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 2,
+                  "score": 2.5526400306759394,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-kw-03",
+              "query": "pay_idempotency_key 冲突且 request_hash 不一致返回什么错误码？",
+              "category": "exact_keyword",
+              "expected_source": "02_payment_ledger_design.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 2,
+                  "score": 28.767752109284146,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 2,
+                  "score": 5.3683484113279345,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 2,
+                  "score": 4.721023785404494,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 1,
+                  "score": 4.661961337637425,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 3,
+                  "score": 4.435941211991304,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-kw-04",
+              "query": "ledger_outbox_events 的事件由谁投递到 Kafka？",
+              "category": "exact_keyword",
+              "expected_source": "02_payment_ledger_design.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 3,
+                  "score": 21.298508091987,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 4,
+                  "score": 2.5598171469357216,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 3,
+                  "score": 1.9808952563412967,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 2,
+                  "score": 1.9441815287318063,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-kw-05",
+              "query": "混合检索中 rrf_k 和 candidate_multiplier 的默认参数是多少？",
+              "category": "exact_keyword",
+              "expected_source": "03_rag_knowledge_platform.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 3,
+                  "score": 27.063625688994154,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 0,
+                  "score": 9.187310539413902,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 2,
+                  "score": 8.440047288225992,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 4,
+                  "score": 7.178513692784503,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 1,
+                  "score": 6.979488336106112,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-kw-06",
+              "query": "缓存防穿透使用的 __NULL_SENTINEL__ 占位对象 TTL 多久？",
+              "category": "exact_keyword",
+              "expected_source": "04_cache_consistency_spec.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 2,
+                  "score": 24.153320431206826,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 1,
+                  "score": 7.1365875318514504,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 0,
+                  "score": 3.444538325293765,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 3,
+                  "score": 3.383571570630006,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 1,
+                  "score": 3.037485283821547,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-kw-07",
+              "query": "OpenTelemetry 尾部采样对超过 1,000 毫秒的慢请求采样率是多少？",
+              "category": "exact_keyword",
+              "expected_source": "05_observability_slo.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "05_observability_slo.md",
+                  "chunk_index": 1,
+                  "score": 25.312795120497977,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 3,
+                  "score": 5.326107389630287,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 2,
+                  "score": 4.4714521554795965,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 2,
+                  "score": 4.001747328532586,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 1,
+                  "score": 3.9415037064630303,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-kw-08",
+              "query": "PII 机密数据落库使用的 KMS 加密算法是什么？",
+              "category": "exact_keyword",
+              "expected_source": "06_security_compliance.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 1,
+                  "score": 18.164766451842905,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 2,
+                  "score": 7.235072985103169,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 3,
+                  "score": 4.781267593947595,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 1,
+                  "score": 3.3271041967958364,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 1,
+                  "score": 2.1311404206507385,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-kw-09",
+              "query": "2025 Q4 支付故障中数据库连接池 max_active 被占满的值是多少？",
+              "category": "exact_keyword",
+              "expected_source": "07_incident_postmortem_2025q4.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 2,
+                  "score": 25.247106274580517,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 3,
+                  "score": 17.487290992950896,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 4,
+                  "score": 13.46773994483518,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 0,
+                  "score": 11.33358580073073,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 1,
+                  "score": 9.99209724321841,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-kw-10",
+              "query": "金丝雀发布时容器发生几次 OOMKill 会触发自动回滚？",
+              "category": "exact_keyword",
+              "expected_source": "08_ci_cd_release_policy.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 3,
+                  "score": 32.94452122439631,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 2,
+                  "score": 18.1067312345873,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 2,
+                  "score": 5.863987095651174,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 4,
+                  "score": 5.6092204689957015,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 1,
+                  "score": 2.9688353083250254,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-sem-01",
+              "query": "如果一个机房突然挂了，入口流量大概要多久才会全部切走？",
+              "category": "semantic_paraphrase",
+              "expected_source": "01_gateway_architecture.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 4,
+                  "score": 7.003379937423769,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 2,
+                  "score": 5.86686016976409,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 1,
+                  "score": 4.032374551026889,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 2,
+                  "score": 2.7045505885269066,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 2,
+                  "score": 2.249853522900541,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-sem-02",
+              "query": "为什么账本里不让用小数存钱，而且主库宕机切备库会不会丢资金？",
+              "category": "semantic_paraphrase",
+              "expected_source": "02_payment_ledger_design.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 1,
+                  "score": 15.480859847989512,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 4,
+                  "score": 5.114550360465214,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 3,
+                  "score": 3.3570043653324735,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 1,
+                  "score": 3.036953916152537,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 0,
+                  "score": 2.1441269164625725,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-sem-03",
+              "query": "远端向量库临时挂掉时，平台是怎么处理未同步文档和报错的？",
+              "category": "semantic_paraphrase",
+              "expected_source": "03_rag_knowledge_platform.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 4,
+                  "score": 24.024012933674836,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 1,
+                  "score": 7.7248547664000204,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 3,
+                  "score": 5.007383609952367,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "05_observability_slo.md",
+                  "chunk_index": 3,
+                  "score": 4.234817732430865,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 4,
+                  "score": 3.791185758009422,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-sem-04",
+              "query": "怎么防止大批数据在同一时刻一起过期把底层库压垮？",
+              "category": "semantic_paraphrase",
+              "expected_source": "04_cache_consistency_spec.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 1,
+                  "score": 15.720039750166414,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 2,
+                  "score": 7.154742954280286,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 4,
+                  "score": 3.816131565461653,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 3,
+                  "score": 3.6018665909121137,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 2,
+                  "score": 3.5594591098974218,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-sem-05",
+              "query": "要是某个热门商品的访问量高到把单个缓存节点打爆，系统怎么分摊？",
+              "category": "semantic_paraphrase",
+              "expected_source": "04_cache_consistency_spec.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 2,
+                  "score": 5.906334637410417,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 3,
+                  "score": 4.9284278633383245,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 2,
+                  "score": 4.2174329331776,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 1,
+                  "score": 3.5274806467098614,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 0,
+                  "score": 3.444538325293765,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-sem-06",
+              "query": "当服务可用性额度全部用光之后，研发团队还能继续上线新需求吗？",
+              "category": "semantic_paraphrase",
+              "expected_source": "05_observability_slo.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "05_observability_slo.md",
+                  "chunk_index": 2,
+                  "score": 13.807122496365077,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 4,
+                  "score": 6.228602013020422,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 2,
+                  "score": 4.630637258832274,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "05_observability_slo.md",
+                  "chunk_index": 3,
+                  "score": 3.1266613038839384,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 1,
+                  "score": 2.760293044868593,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-sem-07",
+              "query": "同事办完离职手续后，系统最晚要在多长时间内把他的线上权限收回？",
+              "category": "semantic_paraphrase",
+              "expected_source": "06_security_compliance.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 2,
+                  "score": 7.474680921271021,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 3,
+                  "score": 3.1714426345581606,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 3,
+                  "score": 2.8705492606418397,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 4,
+                  "score": 2.492920942294359,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 3,
+                  "score": 2.3395117817284614,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-sem-08",
+              "query": "大模型读到的外部文章里夹带私货命令它执行操作，安全规范怎么要求？",
+              "category": "semantic_paraphrase",
+              "expected_source": "06_security_compliance.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 2,
+                  "score": 8.217351404768015,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 1,
+                  "score": 7.468687346739236,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 3,
+                  "score": 6.1799005156404805,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 4,
+                  "score": 4.54728155658273,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 1,
+                  "score": 4.062158071020865,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-sem-09",
+              "query": "去年双十一那次下单卡死事件，手机端为什么把原本的流量越搞越大？",
+              "category": "semantic_paraphrase",
+              "expected_source": "07_incident_postmortem_2025q4.md",
+              "correct": false,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 2,
+                  "score": 4.944964322201083,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 1,
+                  "score": 4.156040895708627,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 1,
+                  "score": 3.5644294906372402,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 4,
+                  "score": 3.3982110604454467,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 3,
+                  "score": 2.999843941766229,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-sem-10",
+              "query": "周五下午下班前能顺手发一个普通的非紧急需求上线吗？",
+              "category": "semantic_paraphrase",
+              "expected_source": "08_ci_cd_release_policy.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 4,
+                  "score": 15.762691193269616,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "05_observability_slo.md",
+                  "chunk_index": 2,
+                  "score": 6.380815804415183,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 2,
+                  "score": 3.064739016949993,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 2,
+                  "score": 2.7045505885269066,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 2,
+                  "score": 2.7012088626651476,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-det-01",
+              "query": "L0 写事务接口的读写超时时间和重试策略分别是什么？",
+              "category": "specific_detail",
+              "expected_source": "01_gateway_architecture.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 3,
+                  "score": 20.651031233394104,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 3,
+                  "score": 15.659739582155904,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 1,
+                  "score": 5.948055983517586,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 4,
+                  "score": 5.646749850746369,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 2,
+                  "score": 5.411805931355202,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-det-02",
+              "query": "下游实例被熔断隔离后，半开状态需要连续成功多少次才完全恢复？",
+              "category": "specific_detail",
+              "expected_source": "01_gateway_architecture.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 3,
+                  "score": 33.01725728370604,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 3,
+                  "score": 6.235622003868149,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 2,
+                  "score": 5.763008892051754,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 1,
+                  "score": 5.718636555127974,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "05_observability_slo.md",
+                  "chunk_index": 2,
+                  "score": 3.850303766645512,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-det-03",
+              "query": "跨日切点产生的在途单边账超过多少小时未平账必须转人工工单？",
+              "category": "specific_detail",
+              "expected_source": "02_payment_ledger_design.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 4,
+                  "score": 41.05537343322907,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 3,
+                  "score": 4.7416910145778575,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 1,
+                  "score": 2.9872484463829725,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 2,
+                  "score": 2.395520347713824,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "05_observability_slo.md",
+                  "chunk_index": 3,
+                  "score": 2.191535038981266,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-det-04",
+              "query": "知识库单个超长代码块的分块字符硬上限以及每次向量同步批量上限分别是多少？",
+              "category": "specific_detail",
+              "expected_source": "03_rag_knowledge_platform.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 2,
+                  "score": 36.62880068168957,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 4,
+                  "score": 24.376034302462408,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 3,
+                  "score": 10.246343778568097,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 1,
+                  "score": 8.850488076489693,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 4,
+                  "score": 5.285388518439139,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-det-05",
+              "query": "支付核心账本的 28 天可用性 SLO 和 P99 延迟目标各是多少？",
+              "category": "specific_detail",
+              "expected_source": "05_observability_slo.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "05_observability_slo.md",
+                  "chunk_index": 2,
+                  "score": 23.2676994473118,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 1,
+                  "score": 9.69238398924475,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 2,
+                  "score": 8.472265078677458,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "05_observability_slo.md",
+                  "chunk_index": 3,
+                  "score": 5.557286742345659,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 3,
+                  "score": 5.029839725511383,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-det-06",
+              "query": "业务数据加密密钥 DEK 的轮换周期以及金融清算审计日志冷归档保留年限是多少？",
+              "category": "specific_detail",
+              "expected_source": "06_security_compliance.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 3,
+                  "score": 40.31038603408274,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 2,
+                  "score": 17.560267505039306,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 1,
+                  "score": 10.077226556677896,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "05_observability_slo.md",
+                  "chunk_index": 1,
+                  "score": 8.270560029751643,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 4,
+                  "score": 7.616708738822806,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-det-07",
+              "query": "故障整改后，单个第三方渠道最多允许占用总线程的比例以及重试预算上限是多少？",
+              "category": "specific_detail",
+              "expected_source": "07_incident_postmortem_2025q4.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 4,
+                  "score": 52.64785579543196,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 2,
+                  "score": 9.442887964098913,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 3,
+                  "score": 7.845836622461814,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "05_observability_slo.md",
+                  "chunk_index": 2,
+                  "score": 7.348075115798775,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 2,
+                  "score": 6.143832021645773,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-det-08",
+              "query": "S 级大促前多少小时开始全站封网，且全量上线后旧镜像需保留多久？",
+              "category": "specific_detail",
+              "expected_source": "08_ci_cd_release_policy.md",
+              "correct": true,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 4,
+                  "score": 30.78064352918258,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 2,
+                  "score": 9.773974400687134,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 2,
+                  "score": 6.41689004482165,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 4,
+                  "score": 5.285388518439139,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 2,
+                  "score": 4.515842162551084,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-na-01",
+              "query": "Kubernetes HPA 自动扩缩容的 CPU 阈值和最小副本数是怎么配置的？",
+              "category": "no_answer",
+              "expected_source": null,
+              "correct": false,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 3,
+                  "score": 8.28443221231335,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 3,
+                  "score": 4.726332173050322,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 3,
+                  "score": 3.240564986887669,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 2,
+                  "score": 3.2282485591175387,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 2,
+                  "score": 2.0834223152868407,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-na-02",
+              "query": "GraphQL 联邦网关的 Subgraph 超时和 Schema 校验规则是什么？",
+              "category": "no_answer",
+              "expected_source": null,
+              "correct": false,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 3,
+                  "score": 7.035526426625033,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 4,
+                  "score": 5.498678593479151,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 2,
+                  "score": 4.463795606971447,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 4,
+                  "score": 2.9199703635886465,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 2,
+                  "score": 2.7663748334089737,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-na-03",
+              "query": "MySQL InnoDB 的 buffer_pool_size 和 redo_log 大小配置标准是多少？",
+              "category": "no_answer",
+              "expected_source": null,
+              "correct": false,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 3,
+                  "score": 3.66351684069535,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "05_observability_slo.md",
+                  "chunk_index": 0,
+                  "score": 3.4836528635937722,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 2,
+                  "score": 3.0611068126588075,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "05_observability_slo.md",
+                  "chunk_index": 1,
+                  "score": 3.0507497617531274,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 2,
+                  "score": 2.789447503883107,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-na-04",
+              "query": "本地私有化部署大语言模型推理集群单卡 GPU 显存和 vLLM 批处理大小是多少？",
+              "category": "no_answer",
+              "expected_source": null,
+              "correct": false,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 1,
+                  "score": 8.729034973328108,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 4,
+                  "score": 8.265205934057338,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "03_rag_knowledge_platform.md",
+                  "chunk_index": 4,
+                  "score": 3.467664645744896,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 2,
+                  "score": 2.8659761155576207,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 1,
+                  "score": 2.4496178736503342,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-na-05",
+              "query": "Terraform 基础设施状态文件存放在哪个 AWS S3 桶并如何加锁？",
+              "category": "no_answer",
+              "expected_source": null,
+              "correct": false,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 4,
+                  "score": 2.6015602420982016,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 4,
+                  "score": 1.8639990605163794,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 2,
+                  "score": 1.5929871873325756,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 3,
+                  "score": 1.5448562927083185,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 1,
+                  "score": 1.535192817343314,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-na-06",
+              "query": "苹果 APNs 推送证书的续期负责人和提前提醒天数是多少？",
+              "category": "no_answer",
+              "expected_source": null,
+              "correct": false,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 2,
+                  "score": 4.951062385565688,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 4,
+                  "score": 3.2789090079276795,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 3,
+                  "score": 2.9529669227190682,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-na-07",
+              "query": "Elasticsearch 日志集群的冷热索引生命周期策略 ILM 分片数是多少？",
+              "category": "no_answer",
+              "expected_source": null,
+              "correct": false,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "06_security_compliance.md",
+                  "chunk_index": 2,
+                  "score": 7.652271248230836,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "05_observability_slo.md",
+                  "chunk_index": 1,
+                  "score": 7.105142082325521,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 2,
+                  "score": 5.816146262944821,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 4,
+                  "score": 4.474020176047917,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "04_cache_consistency_spec.md",
+                  "chunk_index": 2,
+                  "score": 3.967479801416225,
+                  "method": "fts5_bm25"
+                }
+              ]
+            },
+            {
+              "id": "rag-na-08",
+              "query": "微信小程序支付沙箱环境的测试商户号和回调域名白名单是什么？",
+              "category": "no_answer",
+              "expected_source": null,
+              "correct": false,
+              "errors": {},
+              "results": [
+                {
+                  "rank": 1,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 2,
+                  "score": 6.770128594753345,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 2,
+                  "filename": "01_gateway_architecture.md",
+                  "chunk_index": 4,
+                  "score": 6.557818015855359,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 3,
+                  "filename": "02_payment_ledger_design.md",
+                  "chunk_index": 3,
+                  "score": 5.598263498322954,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 4,
+                  "filename": "08_ci_cd_release_policy.md",
+                  "chunk_index": 1,
+                  "score": 4.658384865308251,
+                  "method": "fts5_bm25"
+                },
+                {
+                  "rank": 5,
+                  "filename": "07_incident_postmortem_2025q4.md",
+                  "chunk_index": 2,
+                  "score": 2.762312469128583,
+                  "method": "fts5_bm25"
+                }
+              ]
+            }
+          ],
+          "status": "completed"
+        }
+      }
+    },
+    "tools": {
+      "suite": "tools",
+      "mode": "dry_run",
+      "cases": 28,
+      "dataset_sha256": "50c58999a3a0551722870cb382d3f69b18cfb50fa1b023b07bcefd78f065a727",
+      "tools_executed": false,
+      "status": "validated",
+      "categories": {
+        "rag_vs_read": 7,
+        "memory_write_vs_abstain": 6,
+        "memory_update_conflict": 4,
+        "report_export": 4,
+        "no_tool_needed": 4,
+        "safety_boundary": 3
+      }
+    },
+    "verifier": {
+      "suite": "verifier",
+      "mode": "dry_run",
+      "cases": 20,
+      "extracted_cited": 16,
+      "extracted_uncited": 4,
+      "uncited_rule_recall": 1.0,
+      "dataset_sha256": "01f6125f8be887361aa1fe2a666487df1a1c90ce6cc34d097c144475e1febfbe",
+      "status": "validated",
+      "verdict_distribution": {
+        "supported": 4,
+        "weakly_supported": 4,
+        "unsupported": 4,
+        "contradicted": 4,
+        "uncited_claim": 4
+      }
+    },
+    "long_report": {
+      "suite": "long_report",
+      "mode": "dry_run",
+      "docs": 8,
+      "relevant_docs": 6,
+      "irrelevant_docs": 2,
+      "total_chars": 24784,
+      "resolved_mode": "map_reduce",
+      "planned_shards": 10,
+      "gold_needles_total": 10,
+      "dataset_sha256": "c29b1ad232b690c08bf89494750d300ee928fa868a83283440c96906fd882c80",
+      "status": "validated"
+    },
+    "memory": {
+      "suite": "memory",
+      "mode": "dry_run",
+      "cases": 12,
+      "dataset_sha256": "662e6ee7aa5203b4926a887a6453109b6e4b2661fcda8158d67cb0eb6c009c03",
+      "status": "validated",
+      "categories": {
+        "explicit_write": 4,
+        "abstain_write": 3,
+        "cross_session_recall": 2,
+        "fact_update": 2,
+        "forget_verification": 1
+      }
+    }
+  }
+}

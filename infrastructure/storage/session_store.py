@@ -24,6 +24,13 @@ class SessionStore:
                 UNIQUE (user_id, session_id, turn_id))""")
             connection.execute("""CREATE INDEX IF NOT EXISTS chat_turns_scope
                 ON chat_turns (user_id, session_id, sequence)""")
+            connection.execute("""CREATE TABLE IF NOT EXISTS report_task_shards (
+                user_id TEXT NOT NULL, session_id TEXT NOT NULL, turn_id TEXT NOT NULL,
+                shard_id TEXT NOT NULL, shard_index INTEGER NOT NULL,
+                status TEXT NOT NULL, payload TEXT NOT NULL, updated_at TEXT NOT NULL,
+                PRIMARY KEY (user_id, session_id, turn_id, shard_id))""")
+            connection.execute("""CREATE INDEX IF NOT EXISTS report_task_shards_turn
+                ON report_task_shards (user_id, session_id, turn_id, shard_index, shard_id)""")
 
     @staticmethod
     def _now():
@@ -122,3 +129,33 @@ class SessionStore:
                                (user_id, session_id))
             connection.execute("""UPDATE chat_sessions SET title=?, updated_at=?
                 WHERE user_id=? AND session_id=?""", ("新会话", self._now(), user_id, session_id))
+
+    def load_shards(self, user_id, session_id, turn_id) -> dict[str, dict]:
+        """读取指定报告任务已持久化的分片检查点，按 shard_index 排序。"""
+        scope = (self._identity(user_id), self._identity(session_id), self._identity(turn_id))
+        with self.store.transaction() as connection:
+            rows = connection.execute("""SELECT shard_id, payload FROM report_task_shards
+                WHERE user_id=? AND session_id=? AND turn_id=?
+                ORDER BY shard_index, shard_id""", scope).fetchall()
+        return {row["shard_id"]: json.loads(row["payload"]) for row in rows}
+
+    def save_shard(self, user_id, session_id, turn_id, *, shard_id, shard_index, status, payload):
+        """原子保存单个阅读分片检查点，用于并行 Map 进度追踪与断点续跑。"""
+        user_id = self._identity(user_id)
+        session_id = self._identity(session_id)
+        turn_id = self._identity(turn_id)
+        shard_id = self._identity(shard_id)
+        if type(shard_index) is not int or shard_index < 0:
+            raise ValueError("shard_index 必须是非负整数")
+        if status not in ("pending", "completed", "failed"):
+            raise ValueError("无效的分片状态")
+        serialized = json.dumps(payload, ensure_ascii=False, allow_nan=False)
+        now = self._now()
+        with self.store.transaction(write=True) as connection:
+            connection.execute("""INSERT INTO report_task_shards
+                (user_id, session_id, turn_id, shard_id, shard_index, status, payload, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT(user_id, session_id, turn_id, shard_id) DO UPDATE SET
+                    shard_index=excluded.shard_index, status=excluded.status,
+                    payload=excluded.payload, updated_at=excluded.updated_at""",
+                (user_id, session_id, turn_id, shard_id, shard_index, status, serialized, now))

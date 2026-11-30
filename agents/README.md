@@ -1,6 +1,6 @@
 # 应用 Agent 执行层
 
-> 发布文档整理说明（2026-11-02）：当前源码和可运行入口见 [根目录 README](../README.md)。原 `tests/` 与内置评测数据已移除；下文明确标注的历史测试、数据量和评测结果仅保留开发记录，不作为当前验收结论。
+> 文档同步说明（2026-11-30）：当前源码、Web/Streamlit 入口和验证方式见 [根目录 README](../README.md)。原 `tests/` 目录已移除；当前内置基准位于 [eval/](../eval/)，统一入口为 `python -m scripts.run_eval`。下文明确标注的历史测试、数据量和评测结果仅保留开发记录，不作为当前验收结论。
 
 本目录负责执行模型与工具循环。`llms` 管理模型请求，`tools` 提供工具定义、注册、参数校验和执行收据，`memory` 管理身份隔离、存储、召回和候选整理。
 应用统一从 `agents` 导入具体类 `Agent`。普通聊天、工具执行和可选记忆共用一个执行入口；工具调用仅支持原生 Function Calling。
@@ -93,7 +93,7 @@ callback_errors = result.callback_errors
 
 页面服务 `AgentService.chat(..., on_event=on_event)` 使用相同接口，另有 `preparation_started/completed/failed` 表示模型与工具准备。服务统一重新编号，结束事件在资源关闭后发出，因此服务和直接 Agent 调用的事件序号、耗时可不同。初始化失败也保留开始、准备失败和结束事件；相同 `turn_id` 命中已有收据时不执行、不重新发送回调。`TurnRecord.events` 保存字典形式的时间线，`callback_errors` 保存通知失败数。
 
-Streamlit 在执行期间通过 `st.status` 更新当前阶段和时间线；完成后可展开“执行过程”查看。应用服务将 `TurnRecord`、事件和实际工具收据保存到当前 SQLite 的会话表，重启后可恢复查看；没有后台任务。恢复的模型上下文只包含已完成问答，不重放工具，也不持久化模型推理正文。详见 [会话持久化与恢复](../note/会话持久化与恢复.md)。
+Streamlit 在执行期间通过 `st.status` 更新当前阶段和时间线；完成后可展开“执行过程”查看。Web 工作台由 [api/run_broker.py](../api/run_broker.py) 在当前进程的后台线程执行，通过 SSE 分发阶段事件、正文片段和结束记录，支持进程内断线续流与协作取消。应用服务将 `TurnRecord`、事件和实际工具收据保存到当前 SQLite 的会话表，重启后可恢复查看。恢复的模型上下文只包含已完成问答，不重放工具，也不持久化模型推理正文。Map-Reduce 报告另有已完成阅读分片的检查点复用，不等同于恢复 Agent 中途协议。详见 [会话持久化与恢复](../note/会话持久化与恢复.md) 和 [报告任务验收指南](../note/报告任务验收指南.md)。
 
 代码阅读顺序：[events.py](events.py) 的事件与隔离发送 → [base.py](base.py) 的 `execute()` / `_execute()` 发出事件 → [agent_service.py](../application/agent_service.py) 的服务转发与收据 → [run_progress.py](../application/run_progress.py) 的中文展示行 → [app.py](../app.py) 的实时状态及历史展示。回归测试见 `tests/unit/test_run_events.py`（历史文件，已移除）、`tests/unit/test_document_reading.py`（历史文件，已移除） 和 `tests/unit/test_streamlit_app.py`（历史文件，已移除）。
 

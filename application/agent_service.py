@@ -15,6 +15,7 @@ from infrastructure.shell_executor import ShellExecutor
 from infrastructure.storage.neo4j_store import Neo4jConfig, Neo4jStore
 from infrastructure.storage.qdrant_store import QdrantConfig, QdrantStore
 from infrastructure.storage.sqlite_store import SQLiteStore
+from infrastructure.storage.session_store import SessionStore
 from infrastructure.storage.report_store import ReportStore
 from llms import LLMClient, LanguageModel
 from memory.config import MemoryConfig
@@ -42,7 +43,14 @@ from application.conversation import (
     DEFAULT_DB_PATH, RunOptions, SessionScope, TurnRecord, AcceptanceSession, AcceptanceWorkspace,
     session_store, TurnJournal,
 )
-from application.report_task import ReportTaskRequest, ReportTask, prepare_report, verify_report, request_materials, now
+from application.report_pipeline import (
+    EVIDENCE_DIRECT_REDUCE_MAX_CHARS, map_reduce_sources_and_progress, run_map_reduce_pipeline,
+)
+from application.report_task import (
+    SOURCE_MARKER, ReportTaskRequest, ReportTask, SemanticAuditReport,
+    prepare_report, verify_report, request_materials, now,
+)
+from application.semantic_verifier import run_semantic_audit
 
 SYSTEM_PROMPT = (
     "你是用于验收记忆系统的助手。用户要求记住时，必须调用 memory 工具实际保存，"
@@ -59,12 +67,17 @@ SYSTEM_PROMPT = (
 class AgentService:
     def __init__(self, *, llm_factory: Callable[[], LanguageModel] = LLMClient.from_env,
                  rag_embedding_factory=None, rag_store_factory=None, report_dir: str | Path | None = None,
-                 shell_root: str | Path = PROJECT_ROOT, shell_backend=None, shell_executable=None):
+                 shell_root: str | Path = PROJECT_ROOT, shell_backend=None, shell_executable=None,
+                 map_shard_chars: int = 12_000, map_max_workers: int = 4,
+                 reduce_direct_max_chars: int = EVIDENCE_DIRECT_REDUCE_MAX_CHARS):
         self.llm_factory = llm_factory
         self.report_dir = report_dir
         self.shell_root = shell_root
         self.shell_backend = shell_backend
         self.shell_executable = shell_executable
+        self.map_shard_chars = map_shard_chars
+        self.map_max_workers = map_max_workers
+        self.reduce_direct_max_chars = reduce_direct_max_chars
         self.rag_embedding_factory = rag_embedding_factory or (lambda: HTTPEmbedding(EmbeddingConfig.from_env()))
         self.rag_store_factory = rag_store_factory or (lambda: RAGQdrantStore(RAGQdrantConfig.from_env()))
 
@@ -118,7 +131,8 @@ class AgentService:
 
     def chat(self, session: AcceptanceSession, prompt: str, options: RunOptions,
              *, turn_id: str | None = None, on_event: EventCallback | None = None,
-             on_text: TextCallback | None = None, task_request: ReportTaskRequest | None = None) -> TurnRecord:
+             on_text: TextCallback | None = None, task_request: ReportTaskRequest | None = None,
+             cancellation=None) -> TurnRecord:
         validate_callback(on_event)
         validate_callback(on_text, "on_text")
         with session.lock:
@@ -151,46 +165,56 @@ class AgentService:
             events.emit("run_started")
             events.emit("preparation_started")
             try:
-                with self._manager(session, options, remote=True) as (manager, errors):
-                    record.initialization_errors = errors
-                    with ExitStack() as llm_stack:
-                        llm = self.llm_factory()
-                        llm_stack.callback(llm.close)
-                        registry = ToolRegistry()
-                        if task is None:
-                            registry.register_tool(MemoryTool(manager))
-                        report_store = self._report_store(session)
-                        prepare = (lambda **args: prepare_report(task, record.observations, **args)) if task else None
-                        registry.register_tool(ReportWriteTool(report_store, prepare_content=prepare))
-                        if options.shell:
-                            registry.register_tool(ShellTool(ShellExecutor(self.shell_root,
-                                backend=self.shell_backend, executable=self.shell_executable)))
-                        if task is not None:
-                            registry.register_callable(request_materials,
-                                description="已核对选定资料但缺少回答依据时，说明需要补充的资料或需要澄清的问题。任务将进入待补充状态。")
-                            repository = RAGRepository(manager.episodic_memory.repository.store)
-                            registry.register_tool(DocumentListTool(repository, user_id=session.scope.user_id,
-                                                                   document_ids=[s.document_id for s in task.sources]))
-                            registry.register_tool(DocumentReadTool(repository, user_id=session.scope.user_id,
-                                                                   sources=task.sources))
-                        elif options.rag:
-                            repository = RAGRepository(manager.episodic_memory.repository.store)
-                            retriever = self._rag_retriever(repository,session.scope.user_id,options.rag_mode,llm_stack)
-                            if retriever.vector_error:
-                                record.initialization_errors["rag_vector"] = retriever.vector_error
-                            register_document_tools(registry, repository,
-                                                    user_id=session.scope.user_id, retriever=retriever)
-                        system_prompt = ("你是资料分析助手，按已固定的任务要求交付报告。" if task else SYSTEM_PROMPT)
-                        system_prompt += "\n\n" + build_tool_policy(registry)
-                        agent = Agent("记忆验收助手", llm, registry,
-                                      memory_manager=None if task else manager,
-                                      config=AgentConfig(max_steps=12, max_tool_calls=16) if task else AgentConfig(max_steps=8),
-                                      system_prompt=system_prompt)
-                        events.emit("preparation_completed")
-                        result = agent.execute(task.prompt() if task else prompt, turn_id=turn_id, on_event=forward,
-                                               on_tool_result=journal.capture_tool,
-                                               stream=options.stream, on_text=on_text)
-                        journal.accept_result(result)
+                if task is not None and task.resolved_mode == "map_reduce":
+                    agent = True  # 流水线内部自行管理只读子 Agent 与 Reduce 阶段资源。
+                    events.emit("preparation_completed")
+                    result = self._execute_map_reduce_task(
+                        session, journal, task, stream=options.stream,
+                        events=events, forward=forward, on_text=on_text,
+                        cancellation=cancellation,
+                    )
+                else:
+                    with self._manager(session, options, remote=True) as (manager, errors):
+                        record.initialization_errors = errors
+                        with ExitStack() as llm_stack:
+                            llm = self.llm_factory()
+                            llm_stack.callback(llm.close)
+                            registry = ToolRegistry()
+                            if task is None:
+                                registry.register_tool(MemoryTool(manager))
+                            report_store = self._report_store(session)
+                            prepare = (lambda **args: prepare_report(task, record.observations, **args)) if task else None
+                            registry.register_tool(ReportWriteTool(report_store, prepare_content=prepare))
+                            if options.shell:
+                                registry.register_tool(ShellTool(ShellExecutor(self.shell_root,
+                                    backend=self.shell_backend, executable=self.shell_executable)))
+                            if task is not None:
+                                registry.register_callable(request_materials,
+                                    description="已核对选定资料但缺少回答依据时，说明需要补充的资料或需要澄清的问题。任务将进入待补充状态。")
+                                repository = RAGRepository(manager.episodic_memory.repository.store)
+                                registry.register_tool(DocumentListTool(repository, user_id=session.scope.user_id,
+                                                                       document_ids=[s.document_id for s in task.sources]))
+                                registry.register_tool(DocumentReadTool(repository, user_id=session.scope.user_id,
+                                                                       sources=task.sources))
+                            elif options.rag:
+                                repository = RAGRepository(manager.episodic_memory.repository.store)
+                                retriever = self._rag_retriever(repository,session.scope.user_id,options.rag_mode,llm_stack)
+                                if retriever.vector_error:
+                                    record.initialization_errors["rag_vector"] = retriever.vector_error
+                                register_document_tools(registry, repository,
+                                                        user_id=session.scope.user_id, retriever=retriever)
+                            system_prompt = ("你是资料分析助手，按已固定的任务要求交付报告。" if task else SYSTEM_PROMPT)
+                            system_prompt += "\n\n" + build_tool_policy(registry)
+                            agent = Agent("记忆验收助手", llm, registry,
+                                          memory_manager=None if task else manager,
+                                          config=AgentConfig(max_steps=12, max_tool_calls=16) if task else AgentConfig(max_steps=8),
+                                          system_prompt=system_prompt)
+                            events.emit("preparation_completed")
+                            result = agent.execute(task.prompt() if task else prompt, turn_id=turn_id, on_event=forward,
+                                                   on_tool_result=journal.capture_tool,
+                                                   cancellation=cancellation,
+                                                   stream=options.stream, on_text=on_text)
+                            journal.accept_result(result)
             except Exception as exc:
                 journal.fail(exc)
                 if agent is None:
@@ -201,11 +225,60 @@ class AgentService:
             finally:
                 if task is not None:
                     record.verification = self._verify_report_record(session, record)
+                    if task.request.semantic_audit and record.verification["status"] == "needs_review":
+                        self._attach_semantic_audit(session, record.verification, events=events)
                 events.emit("run_finished", step=result.steps if result else 0,
                             tool_calls=result.tool_calls if result else 0,
                             status=record.state, error_type=record.error_type)
                 journal.finish(callback_errors=events.callback_errors + (result.callback_errors if result else 0))
             return record
+
+    def _execute_map_reduce_task(self, session, journal, task, *, stream, events, forward,
+                                 on_text=None, cancellation=None):
+        record = journal.record
+        report_store = self._report_store(session)
+        map_report, reduce_result, reduce_mode = run_map_reduce_pipeline(
+            task, db_path=session.scope.db_path, user_id=session.scope.user_id,
+            session_id=session.scope.session_id, turn_id=record.turn_id,
+            report_store=report_store, llm_factory=self.llm_factory,
+            max_workers=self.map_max_workers,
+            direct_reduce_max_chars=self.reduce_direct_max_chars,
+            stream=stream, cancellation=cancellation,
+            on_progress=lambda kind, details: events.emit(kind, **details),
+            on_agent_event=forward, on_text=on_text,
+            on_tool_result=journal.capture_tool,
+        )
+        reduce_usage = reduce_result.usage if reduce_result else None
+        record.map_stage = {
+            "status": map_report.status,
+            "total_shards": map_report.total_shards,
+            "completed_shards": map_report.completed_shards,
+            "reused_shards": map_report.reused_shards,
+            "failed_shards": map_report.failed_shards,
+            "evidence_count": len(map_report.evidence),
+            "reduce_mode": reduce_mode,
+            "prompt_tokens": map_report.prompt_tokens + (reduce_usage.prompt_tokens if reduce_usage else 0),
+            "completion_tokens": map_report.completion_tokens + (reduce_usage.completion_tokens if reduce_usage else 0),
+            "total_tokens": map_report.total_tokens + (reduce_usage.total_tokens if reduce_usage else 0),
+        }
+        report_body = None
+        if reduce_result is not None:
+            journal.accept_result(reduce_result)
+            if record.reports:
+                try:
+                    raw = report_store.read_verified(record.reports[-1]).decode("utf-8")
+                    report_body = raw.split(SOURCE_MARKER, 1)[0]
+                except Exception:
+                    report_body = None
+        else:
+            record.state = map_report.status
+            record.error_type = next(
+                (item.error_type for item in map_report.shards if item.status == "failed" and item.error_type),
+                "MapStageFailed",
+            )
+        sources, unknown, progress = map_reduce_sources_and_progress(task, map_report, report_body)
+        record.sources, record.unknown_citations, record.reading_progress = sources, unknown, progress
+        return reduce_result
 
     def _report_store(self, session):
         return ReportStore(user_id=session.scope.user_id, session_id=session.scope.session_id,
@@ -214,22 +287,127 @@ class AgentService:
     def _capture_report_task(self, session, request):
         self._report_store(session)._filename(request.filename, "markdown")
         with SQLiteStore(session.scope.db_path) as sql:
-            task = ReportTask.capture(request, RAGRepository(sql), user_id=session.scope.user_id)
-        if sum(source.end_char - source.start_char for source in task.sources) > 24000:
-            raise ValueError("首版任务必读范围合计最多 24,000 字符，请缩小所选行范围")
+            task = ReportTask.capture(
+                request, RAGRepository(sql), user_id=session.scope.user_id,
+                max_shard_chars=self.map_shard_chars,
+            )
         return task.model_dump(mode="json")
 
     def run_report_task(self, session, request: ReportTaskRequest, *, turn_id=None, stream=False,
-                        on_event=None, on_text=None):
+                        on_event=None, on_text=None, cancellation=None):
         return self.chat(session, request.objective, RunOptions(auto_recall=False, rag=True, stream=stream),
-                         turn_id=turn_id, on_event=on_event, on_text=on_text, task_request=request)
+                         turn_id=turn_id, on_event=on_event, on_text=on_text, task_request=request,
+                         cancellation=cancellation)
+
+    def resume_report_task(self, session, turn_id: str, *, stream: bool = False,
+                           on_event: EventCallback | None = None, on_text: TextCallback | None = None,
+                           cancellation=None) -> TurnRecord:
+        """从已持久化的分片检查点恢复未完成的 Map-Reduce 报告任务，不重跑已完成分片。"""
+        validate_callback(on_event)
+        validate_callback(on_text, "on_text")
+        with session.lock:
+            journal = TurnJournal.resume(session, turn_id)
+            record = journal.record
+            task = ReportTask.model_validate_json(json.dumps(record.task))
+            result = None
+
+            def notify(event):
+                journal.observe(event)
+                if on_event is not None:
+                    return on_event(event)
+
+            events = RunEventEmitter(record.turn_id, notify, started=journal.started)
+
+            def forward(event):
+                if event.kind not in ("run_started", "run_finished"):
+                    events.emit(event.kind, step=event.step, tool_calls=event.tool_calls, **event.details)
+
+            events.emit("run_started")
+            events.emit("preparation_started")
+            events.emit("preparation_completed")
+            try:
+                result = self._execute_map_reduce_task(
+                    session, journal, task, stream=stream,
+                    events=events, forward=forward, on_text=on_text,
+                    cancellation=cancellation,
+                )
+            except Exception as exc:
+                journal.fail(exc)
+            except BaseException as exc:
+                journal.fail(exc, interrupted=True)
+                raise
+            finally:
+                record.verification = self._verify_report_record(session, record)
+                if task.request.semantic_audit and record.verification["status"] == "needs_review":
+                    self._attach_semantic_audit(session, record.verification, events=events)
+                events.emit("run_finished", step=result.steps if result else 0,
+                            tool_calls=result.tool_calls if result else 0,
+                            status=record.state, error_type=record.error_type)
+                journal.finish(callback_errors=events.callback_errors + (result.callback_errors if result else 0))
+            return record
+
+    def _attach_semantic_audit(self, session, verification: dict, *, events=None) -> dict:
+        """在第一层硬验收通过后执行独立语义一致性核验；绝不修改硬验收 status。"""
+        if verification.get("status") != "needs_review" or not verification.get("report"):
+            return verification
+        if events is not None:
+            events.emit("semantic_audit_started")
+        report_meta = verification["report"]
+        try:
+            raw = self._report_store(session).read_verified(report_meta).decode("utf-8")
+            body = raw.split(SOURCE_MARKER, 1)[0]
+            with ExitStack() as stack:
+                sql = stack.enter_context(SQLiteStore(session.scope.db_path, read_only=True))
+                llm = self.llm_factory()
+                stack.callback(llm.close)
+                audit = run_semantic_audit(
+                    body, verification.get("sources", ()),
+                    RAGRepository(sql, initialize=False), llm,
+                    user_id=session.scope.user_id, report_sha256=report_meta["sha256"],
+                )
+        except Exception as exc:
+            audit = SemanticAuditReport(
+                status="error", checked_at=now(), report_sha256=report_meta.get("sha256"),
+                error_type=type(exc).__name__,
+                message="语义一致性核验未能完成，不影响第一层硬验收；请人工对照原文审核。",
+            )
+        audit_dict = audit.model_dump(mode="json")
+        verification["semantic_audit"] = audit_dict
+        if events is not None:
+            events.emit(
+                "semantic_audit_completed", status=audit.status,
+                total_claims=audit.total_claims, counts=audit.counts,
+                error_type=audit.error_type,
+            )
+        return verification
+
+    def run_report_semantic_audit(self, session, turn_id: str, *, expected_id: str) -> dict:
+        """按需为待人工审核的报告任务运行第二层语义核验，并原子更新验收记录。"""
+        with session.lock:
+            record = self._report_record(session, turn_id)
+            previous = record.verification
+            if previous["id"] != expected_id or previous["status"] != "needs_review":
+                raise ValueError("此验收版本已处理或未处于待审核状态，请刷新页面")
+            result = self._verify_report_record(session, record)
+            if result["status"] == "needs_review":
+                self._attach_semantic_audit(session, result)
+            with session_store(session.scope) as store:
+                store.save_verification(session.scope.user_id, session.scope.session_id, turn_id,
+                                        expected_id=expected_id, verification=result)
+            session.refresh()
+            return record.verification
 
     def _verify_report_record(self, session, record):
         task = ReportTask.model_validate_json(json.dumps(record.task))
         try:
             with SQLiteStore(session.scope.db_path) as sql:
+                persisted = None
+                if task.resolved_mode == "map_reduce":
+                    persisted = list(SessionStore(sql).load_shards(
+                        session.scope.user_id, session.scope.session_id, record.turn_id,
+                    ).values())
                 return verify_report(task, record, RAGRepository(sql), self._report_store(session),
-                                     user_id=session.scope.user_id)
+                                     user_id=session.scope.user_id, persisted_shards=persisted)
         except Exception as exc:
             return {"id": uuid4().hex, "checked_at": now(), "task_fingerprint": task.fingerprint,
                     "status": "failed", "checks": [{"code": "verification_error", "status": "failed",
@@ -258,6 +436,9 @@ class AgentService:
                 if (result["report"]["sha256"] != previous["report"]["sha256"]
                         or result["task_fingerprint"] != previous["task_fingerprint"]):
                     raise ValueError("任务或交付文件已变化，请重新验收")
+                prev_audit = previous.get("semantic_audit")
+                if prev_audit and prev_audit.get("report_sha256") == result["report"]["sha256"]:
+                    result["semantic_audit"] = prev_audit
                 result["status"] = "passed" if action == "approve" else "failed"
                 result["message"] = "业务验收通过" if action == "approve" else "人工审核未通过"
                 review = {"action": action, "comment": comment.strip(), "reviewed_at": now(),

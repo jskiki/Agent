@@ -7,6 +7,7 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, JsonValue, TypeAdapter, ValidationError
 
 from memory.base import Importance, MemoryStorageError, MemoryUpdate, NonEmptyText
+from memory.facts import FactConflictError
 from memory.manager import MemoryManager, SupportedMemoryType
 from memory.graph_schema import GraphRelation
 from memory.synchronization import MemorySyncBusyError, BUSY_MESSAGE
@@ -36,13 +37,13 @@ class AddRequest(Request):
 
 class GetRequest(Request):
     action: Literal["get", "delete"]
-    memory_type: SupportedMemoryType = "episodic"
+    memory_type: SupportedMemoryType | None = None
     memory_id: NonEmptyText
 
 
 class UpdateRequest(Request):
     action: Literal["update"]
-    memory_type: SupportedMemoryType = "episodic"
+    memory_type: SupportedMemoryType | None = None
     memory_id: NonEmptyText
     changes: MemoryUpdate
 
@@ -186,6 +187,17 @@ class MemoryTool(Tool):
         try:
             request = REQUEST.validate_python(parameters)
             args = request.model_dump(exclude={"action"})
+            if isinstance(request, (GetRequest, UpdateRequest)) and args.get("memory_type") is None:
+                resolved_type = None
+                for candidate_type in ("semantic", "episodic", "working"):
+                    if candidate_type in self.manager.available_types and self.manager.get(
+                        request.memory_id, memory_type=candidate_type
+                    ) is not None:
+                        resolved_type = candidate_type
+                        break
+                args["memory_type"] = resolved_type or (
+                    "episodic" if "episodic" in self.manager.available_types else self.manager.available_types[0]
+                )
             if isinstance(request, UpdateRequest):
                 args["changes"] = request.changes
             operation = "sync_pending" if request.action == "sync" else request.action
@@ -198,6 +210,12 @@ class MemoryTool(Tool):
             response = {"ok": False, "error": "invalid_parameters", "details": [
                 {"field": ".".join(map(str, e["loc"])), "message": e["msg"]}
                 for e in exc.errors(include_input=False, include_context=False, include_url=False)]}
+        except FactConflictError as exc:
+            response = {"ok": False, "error": "fact_conflict", "message": str(exc)}
+            if exc.existing_memory_id:
+                response["existing_memory_id"] = exc.existing_memory_id
+            if exc.fact_key:
+                response["fact_key"] = exc.fact_key
         except ValueError as exc:
             response = {"ok": False, "error": "invalid_parameters", "message": str(exc)}
         except MemorySyncBusyError:

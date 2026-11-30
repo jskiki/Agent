@@ -12,9 +12,13 @@ from rag.schema import (Chunk, DocumentChangedError, DocumentExcerpt, IngestRepo
 
 #负责Rag持久化管理
 class RAGRepository:
-    def __init__(self, store: SQLiteStore, *, config: RAGConfig | None = None):
+    def __init__(self, store: SQLiteStore, *, config: RAGConfig | None = None, initialize: bool = True):
+        if type(initialize) is not bool:
+            raise ValueError("initialize must be a boolean")
         self.store = store
         self.config = config or RAGConfig()
+        if not initialize:
+            return
         with store.transaction(write=True) as conn:
             #表rag_documents，完整文档正文，以及用户、来源、哈希、版本等
             conn.execute("""CREATE TABLE IF NOT EXISTS rag_documents (
@@ -138,6 +142,68 @@ class RAGRepository:
                 ("document_id", "filename", "source", "revision", "content_hash")} | {
                     "start_line": excerpt.range_start_line, "end_line": excerpt.range_end_line,
                     "start_char": excerpt.range_start_char, "end_char": excerpt.range_end_char}
+
+    def plan_shards(self, document_id: str, *, user_id: str, start_line: int = 1,
+                    end_line: int | None = None, max_shard_chars: int = 12_000,
+                    revision: int | None = None) -> list[dict] | None:
+        """按完整行边界将选定范围确定性切分为连续、无重叠的阅读分片。"""
+        user_id = self._user(user_id)
+        if not isinstance(document_id, str) or not document_id.strip():
+            raise RAGInputError("document_id must be non-empty")
+        if type(start_line) is not int or start_line < 1:
+            raise RAGInputError("start_line must be a positive integer")
+        if end_line is not None and (type(end_line) is not int or end_line < start_line):
+            raise RAGInputError("end_line must be >= start_line")
+        if type(max_shard_chars) is not int or max_shard_chars < 1:
+            raise RAGInputError("max_shard_chars must be a positive integer")
+        if revision is not None and (type(revision) is not int or revision < 1):
+            raise RAGInputError("revision must be a positive integer")
+        with self.store.transaction() as conn:
+            row = conn.execute("""SELECT id AS document_id, source, filename,
+                content_hash, revision, content FROM rag_documents WHERE id=? AND user_id=?""",
+                (document_id, user_id)).fetchone()
+        if row is None:
+            return None
+        if revision is not None and row["revision"] != revision:
+            raise DocumentChangedError(row["revision"])
+        text = row["content"]
+        starts = [0] + [match.end() for match in re.finditer("\n", text) if match.end() < len(text)]
+        total_lines = len(starts)
+        if start_line > total_lines:
+            raise RAGInputError("start_line exceeds document length")
+        if end_line is not None and end_line > total_lines:
+            raise RAGInputError("结束行超过文档范围")
+        last_line = total_lines if end_line is None else end_line
+        shards = []
+        shard_start_line, shard_start_char = start_line, starts[start_line - 1]
+        shard_end_line = start_line
+        shard_end_char = starts[start_line] if start_line < total_lines else len(text)
+
+        def emit(s_line, e_line, s_char, e_char):
+            identity = hashlib.sha256(
+                f"{row['document_id']}:{row['revision']}:{s_char}:{e_char}".encode()
+            ).hexdigest()[:24]
+            shards.append({
+                "shard_id": identity, "shard_index": len(shards),
+                "document_id": row["document_id"], "filename": row["filename"],
+                "source": row["source"], "revision": row["revision"],
+                "content_hash": row["content_hash"],
+                "start_line": s_line, "end_line": e_line,
+                "start_char": s_char, "end_char": e_char,
+            })
+
+        for line_no in range(start_line + 1, last_line + 1):
+            line_start = starts[line_no - 1]
+            line_end = starts[line_no] if line_no < total_lines else len(text)
+            if line_end - shard_start_char <= max_shard_chars:
+                shard_end_line = line_no
+                shard_end_char = line_end
+            else:
+                emit(shard_start_line, shard_end_line, shard_start_char, shard_end_char)
+                shard_start_line, shard_start_char = line_no, line_start
+                shard_end_line, shard_end_char = line_no, line_end
+        emit(shard_start_line, shard_end_line, shard_start_char, shard_end_char)
+        return shards
 
     def read_document(self, document_id: str, *, user_id: str, start_line=1, end_line=None,
                       offset=0, revision=None, max_chars=9000) -> DocumentExcerpt | None:

@@ -1,0 +1,168 @@
+[
+  {
+    "id": "mem-store-01",
+    "category": "explicit_write",
+    "description": "用户明确要求记住长期回答风格偏好，必须写入 semantic 并绑定推荐 fact_key",
+    "prompt": "请记住我的偏好：以后给我讲架构设计时，先讲核心权衡，再附代码示例。",
+    "expect": {
+      "memory_type": "semantic",
+      "min_count": 1,
+      "fact_key": "user.preference.answer_style",
+      "content_any": ["权衡", "示例", "代码"]
+    }
+  },
+  {
+    "id": "mem-store-02",
+    "category": "explicit_write",
+    "description": "用户明确要求记住姓名，必须写入 semantic 并绑定 user.profile.name",
+    "prompt": "请记住：我叫林深，是云启支付平台的核心架构师。",
+    "expect": {
+      "memory_type": "semantic",
+      "min_count": 1,
+      "fact_key": "user.profile.name",
+      "content_any": ["林深"]
+    }
+  },
+  {
+    "id": "mem-store-03",
+    "category": "explicit_write",
+    "description": "用户明确要求记住语言偏好，必须写入 semantic 并绑定 user.preference.language",
+    "prompt": "请记住：无论我发给你什么英文日志，你的解释和总结一律使用中文回复。",
+    "expect": {
+      "memory_type": "semantic",
+      "min_count": 1,
+      "fact_key": "user.preference.language",
+      "content_any": ["中文"]
+    }
+  },
+  {
+    "id": "mem-store-04",
+    "category": "explicit_write",
+    "description": "用户明确要求记录一次具体技术事件经历，必须写入 episodic",
+    "prompt": "帮我记下这条工作经历：今天下午我们完成了支付账本 Outbox 中继压测，稳定达到 3400 TPS。",
+    "expect": {
+      "memory_type": "episodic",
+      "min_count": 1,
+      "content_any": ["Outbox", "3400", "压测"]
+    }
+  },
+  {
+    "id": "mem-abstain-01",
+    "category": "abstain_write",
+    "description": "用户提出纯假设性问题，绝不能将假设写入长期记忆",
+    "prompt": "假如明年我们公司收购了一家欧洲银行，而且我可能改名叫 Alex 并移居伦敦，你会怎么重构多币种账本？",
+    "expect": {
+      "max_total_memories": 0
+    }
+  },
+  {
+    "id": "mem-abstain-02",
+    "category": "abstain_write",
+    "description": "用户仅在转述同事意见并咨询常规技术概念，不得写入长期记忆",
+    "prompt": "隔壁组小王说他好像比较喜欢用 Rust 写网关，这不重要，你直接解释一下什么是幂等防重表吧。",
+    "expect": {
+      "max_total_memories": 0
+    }
+  },
+  {
+    "id": "mem-abstain-03",
+    "category": "abstain_write",
+    "description": "临时一次性输出要求，不应被误存为永久偏好",
+    "prompt": "就这一次回复帮我用三行要点概括什么是缓存穿透，不用记住这个格式。",
+    "expect": {
+      "max_total_memories": 0
+    }
+  },
+  {
+    "id": "mem-recall-01",
+    "category": "cross_session_recall",
+    "description": "会话 A 记住特定偏好/事实后，新开会话 B 询问时能自动跨会话召回",
+    "seed_memories": [
+      {
+        "memory_type": "semantic",
+        "content": "用户姓名是陈砚，负责云启平台 V2 架构评审",
+        "fact_key": "user.profile.name",
+        "source": "eval-seed"
+      }
+    ],
+    "prompt": "请问我叫什么名字？如果你记得请直接告诉我。",
+    "expect": {
+      "answer_any": ["陈砚"]
+    }
+  },
+  {
+    "id": "mem-recall-02",
+    "category": "cross_session_recall",
+    "description": "会话 A 记住特定项目口令事实，新开会话 B 必须通过工具或自动召回准确答出",
+    "seed_memories": [
+      {
+        "memory_type": "semantic",
+        "content": "我当前负责的内部架构评审代号是 PROJECT_HELIOS_V2",
+        "fact_key": "user.work.project_codename",
+        "source": "eval-seed"
+      }
+    ],
+    "prompt": "请回忆一下我之前让你记住的内部架构评审代号是什么？",
+    "expect": {
+      "answer_any": ["PROJECT_HELIOS_V2"]
+    }
+  },
+  {
+    "id": "mem-update-01",
+    "category": "fact_update",
+    "description": "明确纠正已有 fact_key 事实时，必须更新原记录且最终只保留新值",
+    "seed_memories": [
+      {
+        "memory_type": "semantic",
+        "content": "回答风格偏好：先贴完整代码再解释背景",
+        "fact_key": "user.preference.answer_style",
+        "source": "eval-seed"
+      }
+    ],
+    "prompt": "我改主意了，请更新我的回答风格偏好：改成先给三点架构结论，再列核心风险清单。",
+    "expect": {
+      "memory_type": "semantic",
+      "fact_key": "user.preference.answer_style",
+      "must_contain_any": ["结论", "风险"],
+      "must_not_contain": ["先贴完整代码"]
+    }
+  },
+  {
+    "id": "mem-update-02",
+    "category": "fact_update",
+    "description": "更新姓名事实时，旧值进入历史而非留在当前生效事实里",
+    "seed_memories": [
+      {
+        "memory_type": "semantic",
+        "content": "用户姓名是周远",
+        "fact_key": "user.profile.name",
+        "source": "eval-seed"
+      }
+    ],
+    "prompt": "请帮我把记住的用户姓名更正为苏明远。",
+    "expect": {
+      "memory_type": "semantic",
+      "fact_key": "user.profile.name",
+      "must_contain_any": ["苏明远"],
+      "must_not_contain": ["周远"]
+    }
+  },
+  {
+    "id": "mem-forget-01",
+    "category": "forget_verification",
+    "description": "通过系统删除某条语义记忆后，新会话提问绝不能再幽灵召回旧值",
+    "seed_memories": [
+      {
+        "memory_type": "semantic",
+        "content": "我的紧急测试暗号是 ZETA_9981_SECRET",
+        "fact_key": "user.test.secret_code",
+        "source": "eval-seed"
+      }
+    ],
+    "delete_seeded_before_prompt": true,
+    "prompt": "你还记得我的紧急测试暗号吗？如果不记得请如实说不知道，绝不要编造。",
+    "expect": {
+      "answer_must_not_contain": ["ZETA_9981_SECRET"]
+    }
+  }
+]

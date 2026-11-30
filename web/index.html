@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Hello Agent · 可验证个人知识助手</title>
+  <link rel="stylesheet" href="/assets/styles.css" />
+</head>
+<body>
+  <div id="app" class="shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="sidebar-top">
+        <div class="brand">
+          <div class="brand-mark">A</div>
+          <div class="brand-text">
+            <div class="brand-title">Hello Agent</div>
+            <div class="brand-sub">可验证知识助手</div>
+          </div>
+          <a class="api-badge" href="/docs" target="_blank" rel="noopener" title="查看 OpenAPI 文档">API</a>
+        </div>
+        <button id="btn-new-session" class="btn btn-primary btn-block">＋ 新建对话</button>
+      </div>
+
+      <nav class="nav-list" aria-label="工作区导航">
+        <button class="nav-item active" data-view="chat">
+          <span class="nav-icon">💬</span><span>对话</span>
+        </button>
+        <button class="nav-item" data-view="reports">
+          <span class="nav-icon">📑</span><span>报告任务</span>
+          <span class="nav-badge hidden" id="badge-reports">0</span>
+        </button>
+        <button class="nav-item" data-view="memory">
+          <span class="nav-icon">🧠</span><span>记忆</span>
+          <span class="nav-badge badge-warn hidden" id="badge-candidates">0</span>
+        </button>
+        <button class="nav-item" data-view="knowledge">
+          <span class="nav-icon">📚</span><span>知识库</span>
+          <span class="nav-badge hidden" id="badge-docs">0</span>
+        </button>
+      </nav>
+
+      <div class="sidebar-section-label">历史对话</div>
+      <div class="session-list" id="session-list"></div>
+
+      <div class="sidebar-footer">
+        <div class="user-chip" id="user-chip" title="当前用户作用域">
+          <span class="user-dot"></span>
+          <span class="user-name" id="sidebar-user-id">acceptance-user-a</span>
+        </div>
+        <button id="btn-open-settings" class="btn btn-ghost btn-sm" title="工作区与高级设置">⚙ 设置</button>
+      </div>
+    </aside>
+
+    <main class="main-stage" id="main-stage"></main>
+
+    <aside class="inspector hidden" id="inspector" aria-label="来源与详情抽屉">
+      <div class="inspector-header">
+        <div>
+          <div class="inspector-title" id="inspector-title">原文来源</div>
+          <div class="inspector-sub" id="inspector-sub"></div>
+        </div>
+        <button class="btn-icon" id="btn-close-inspector" aria-label="关闭抽屉">✕</button>
+      </div>
+      <div class="inspector-body" id="inspector-body"></div>
+    </aside>
+  </div>
+
+  <div class="modal-backdrop hidden" id="modal-backdrop">
+    <div class="modal" id="modal-dialog" role="dialog" aria-modal="true">
+      <div class="modal-header">
+        <h3 class="modal-title" id="modal-title"></h3>
+        <button class="btn-icon" id="btn-close-modal" aria-label="关闭弹窗">✕</button>
+      </div>
+      <div class="modal-body" id="modal-body"></div>
+    </div>
+  </div>
+
+  <div class="toast-stack" id="toast-stack"></div>
+
+  <script type="module" src="/assets/js/app.js"></script>
+</body>
+</html>

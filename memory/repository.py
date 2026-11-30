@@ -2,6 +2,7 @@
 
 import json
 import hashlib
+import re
 import sqlite3
 from collections.abc import Callable
 from contextlib import contextmanager, nullcontext
@@ -219,8 +220,28 @@ class MemoryRepository:
             # SQLite 内置 lower 对 Unicode 支持有限，用 casefold 保持与工作记忆一致。
             if query is not None:
                 connection.create_function("memory_casefold", 1, str.casefold)
-                scope += " AND instr(memory_casefold(content), ?) > 0"
-                args.append(query.casefold())
+                haystack = "memory_casefold(content || ' ' || COALESCE(json_extract(metadata, '$.fact_key'), ''))"
+                raw_tokens = [tok.casefold() for tok in re.split(r"[\s,，。；;、/|]+", query.strip()) if tok]
+                tokens = list(dict.fromkeys(raw_tokens))[:16]
+                if not tokens:
+                    tokens = [query.casefold()]
+                # 优先精确子串或多词全命中（AND）；若多词无交集则退回按命中词数排序（OR）。
+                and_clause = " AND ".join(f"instr({haystack}, ?) > 0" for _ in tokens)
+                rows = connection.execute(
+                    f"SELECT * FROM memories WHERE {scope} AND ({and_clause}) ORDER BY created_at DESC, id DESC LIMIT ?",
+                    args + tokens + [limit],
+                ).fetchall()
+                if not rows and len(tokens) >= 2:
+                    or_tokens = [tok for tok in tokens if len(tok) >= 2]
+                    if or_tokens:
+                        or_clause = " OR ".join(f"instr({haystack}, ?) > 0" for _ in or_tokens)
+                        score_expr = " + ".join(f"(instr({haystack}, ?) > 0)" for _ in or_tokens)
+                        rows = connection.execute(
+                            f"SELECT * FROM memories WHERE {scope} AND ({or_clause}) "
+                            f"ORDER BY ({score_expr}) DESC, created_at DESC, id DESC LIMIT ?",
+                            args + or_tokens + or_tokens + [limit],
+                        ).fetchall()
+                return [self._decode(row) for row in rows]
             rows = connection.execute(
                 f"SELECT * FROM memories WHERE {scope} ORDER BY created_at DESC, id DESC LIMIT ?",
                 args + [limit],
@@ -320,9 +341,15 @@ class MemoryRepository:
             if row is not None:
                 current = self._decode(row)
                 if normalize_fact_text(current.content) != normalize_fact_text(item.content):
-                    raise FactConflictError("相同 fact_key 已有不同事实；请先查询 memory_id，再明确 update 纠正")
+                    raise FactConflictError(
+                        f"相同 fact_key 已有不同事实（existing_memory_id={current.id}）；请用 update 明确纠正并保留 fact_key",
+                        existing_memory_id=current.id, fact_key=key,
+                    )
                 if "relations" in item.metadata and relations_for(current) != relations_for(item):
-                    raise FactConflictError("已有事实的关系不同；请先查询 memory_id，再明确 update 关系")
+                    raise FactConflictError(
+                        f"已有事实的关系不同（existing_memory_id={current.id}）；请用 update 明确纠正关系并保留 fact_key",
+                        existing_memory_id=current.id, fact_key=key,
+                    )
                 # 重复观察不改正文、创建时间或 TTL；记录新来源与来源会话。
                 snapshot = MemoryItem.model_validate({**item.model_dump(), "id": current.id})
                 self._record_fact_history(connection, snapshot, "observed")
