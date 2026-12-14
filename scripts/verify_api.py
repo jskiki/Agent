@@ -8,11 +8,13 @@ from threading import Event, Lock
 import time
 from uuid import uuid4
 
+import httpx
 from fastapi.testclient import TestClient
 
 from api.run_broker import RunBroker
 from api.server import create_app
 from application.agent_service import AgentService
+from infrastructure.web_search import HTTPWebSearchClient, WebSearchConfig, WebSearchError
 from llms.types import LLMResponse, LLMStreamEvent, TokenUsage, ToolCall
 
 
@@ -245,6 +247,24 @@ def run_api_verification() -> dict:
                     )
                 return LLMResponse(id="mem-2", model="scripted-api", content="已记住你的回答偏好。", finish_reason="stop")
 
+            # 4) 联网搜索工具测试（校验默认关闭、显式开启与 [W1] 引用核对）
+            if "联网查一下 Python 3.12 特性" in last_user:
+                tool_names = [t["function"]["name"] for t in (options.get("tools") or [])]
+                if "web_search" not in tool_names:
+                    return LLMResponse(id="ws-off", model="scripted-api", content="当前未启用联网搜索工具。", finish_reason="stop")
+                if not tool_outputs:
+                    return LLMResponse(
+                        id="ws-1", model="scripted-api", content=None, finish_reason="tool_calls",
+                        tool_calls=(ToolCall(uuid4().hex, "web_search", json.dumps({
+                            "query": "Python 3.12 features", "limit": 3, "topic": "general",
+                        }, ensure_ascii=False)),),
+                    )
+                return LLMResponse(
+                    id="ws-2", model="scripted-api",
+                    content="Python 3.12 引入了更灵活的 f-string 解析 [W1]，并包含未核验引用 [W9]。",
+                    finish_reason="stop",
+                )
+
             # 5) 普通流式对话测试
             chunks = ["你好，", "这是来自 FastAPI + SSE ", "的实时流式回答。"]
             if on_text:
@@ -258,12 +278,37 @@ def run_api_verification() -> dict:
         def close(self):
             pass
 
+    def make_mock_web_search():
+        def handler(request: httpx.Request) -> httpx.Response:
+            if request.url.path.endswith("/search"):
+                return httpx.Response(200, json={
+                    "results": [
+                        {
+                            "title": "What's New In Python 3.12",
+                            "url": "https://docs.python.org/3/whatsnew/3.12.html",
+                            "content": "PEP 701 lifts several restrictions on f-strings.",
+                            "published_date": "2023-10-02",
+                            "score": 0.96,
+                        },
+                        {
+                            "title": "Malicious XSS Link",
+                            "url": "javascript:alert(1)",
+                            "content": "should be filtered out",
+                        },
+                    ]
+                })
+            return httpx.Response(404)
+
+        cfg = WebSearchConfig(provider="tavily", tavily_api_key="test-secret-tavily-key")
+        return HTTPWebSearchClient(cfg, client=httpx.Client(transport=httpx.MockTransport(handler)))
+
     with tempfile.TemporaryDirectory(prefix="api-verify-") as tmpdir:
         root = Path(tmpdir).resolve()
         db_path = str(root / "api_test.db")
         report_dir = root / "reports"
         service = AgentService(
             llm_factory=ScriptedAPIModel,
+            web_search_factory=make_mock_web_search,
             report_dir=report_dir,
             map_shard_chars=2000,
             map_max_workers=2,
@@ -536,7 +581,68 @@ def run_api_verification() -> dict:
             and r_ondemand.json()["verification"]["semantic_audit"]["status"] == "completed"
         )
 
-        # === 7. 记忆系统 REST CRUD + 乐观锁 409 + 变更历史 + 清空对话 + 删除文档 ===
+        # === 7. 联网搜索（httpx MockTransport + 默认关闭 + [W1] 引用核对 + 密钥脱敏） ===
+        ws_off_turn = "api-web-search-off"
+        client.post(
+            f"/api/sessions/{session_id}/chat",
+            params=q,
+            json={"prompt": "联网查一下 Python 3.12 特性", "turn_id": ws_off_turn,
+                  "options": {"stream": False, "auto_recall": False, "web_search": False}},
+        )
+        ws_off_done = next(
+            ev for ev in parse_sse(client.get(f"/api/runs/{ws_off_turn}/stream").text)
+            if ev.get("event") == "run_done"
+        )["data"]["record"]
+        checks["web_search_default_disabled"] = (
+            ws_off_done["state"] == "completed"
+            and ws_off_done["observations"] == []
+            and "未启用联网搜索" in (ws_off_done["answer"] or "")
+        )
+
+        ws_on_turn = "api-web-search-on"
+        client.post(
+            f"/api/sessions/{session_id}/chat",
+            params=q,
+            json={"prompt": "联网查一下 Python 3.12 特性", "turn_id": ws_on_turn,
+                  "options": {"stream": False, "auto_recall": False, "web_search": True}},
+        )
+        ws_on_done = next(
+            ev for ev in parse_sse(client.get(f"/api/runs/{ws_on_turn}/stream").text)
+            if ev.get("event") == "run_done"
+        )["data"]["record"]
+        ws_sources = [s for s in ws_on_done.get("sources", []) if s.get("retrieval_method") == "web_search"]
+        checks["web_search_httpx_mock_and_citations"] = (
+            ws_on_done["state"] == "completed"
+            and len(ws_sources) == 1
+            and ws_sources[0]["citation"] == "[W1]"
+            and ws_sources[0]["cited"] is True
+            and ws_sources[0]["url"] == "https://docs.python.org/3/whatsnew/3.12.html"
+            and ws_on_done.get("unknown_citations") == ["[W9]"]
+        )
+
+        # SerpAPI 解析 + HTTP 错误密钥脱敏校验
+        secret_serp = "super-secret-serp-key-999"
+        serp_ok_cfg = WebSearchConfig(provider="serpapi", serpapi_api_key=secret_serp)
+        serp_ok_transport = httpx.MockTransport(lambda req: httpx.Response(200, json={
+            "organic_results": [{"title": "FastAPI Docs", "link": "https://fastapi.tiangolo.com/", "snippet": "Modern Python web framework"}]
+        }))
+        with HTTPWebSearchClient(serp_ok_cfg, client=httpx.Client(transport=serp_ok_transport)) as serp_ok:
+            serp_rep = serp_ok.search("FastAPI", limit=2)
+        serp_err_transport = httpx.MockTransport(lambda req: httpx.Response(401, text=f"bad key {secret_serp}"))
+        redacted_ok = False
+        with HTTPWebSearchClient(serp_ok_cfg, client=httpx.Client(transport=serp_err_transport)) as serp_err:
+            try:
+                serp_err.search("FastAPI", limit=2)
+            except WebSearchError as exc:
+                redacted_ok = secret_serp not in str(exc) and "HTTP 401" in str(exc) and exc.__cause__ is None
+        checks["web_search_serpapi_and_redaction"] = (
+            serp_rep.provider == "serpapi"
+            and len(serp_rep.hits) == 1
+            and serp_rep.hits[0].url == "https://fastapi.tiangolo.com/"
+            and redacted_ok
+        )
+
+        # === 8. 记忆系统 REST CRUD + 乐观锁 409 + 变更历史 + 清空对话 + 删除文档 ===
         mem_turn = "api-mem-store"
         client.post(
             f"/api/sessions/{session_id}/chat",

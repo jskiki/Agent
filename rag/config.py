@@ -26,6 +26,12 @@ class RAGConfig:
     retrieval_mode: Literal["lexical", "vector", "hybrid"] = "lexical"
     #向量检索的最低分数
     vector_score_threshold: float = 0.5
+    #词法检索最小匹配词数（查询词数 >= 4 时生效，抑制单词偶发命中）
+    lexical_min_match_terms: int = 2
+    #查询含英文技术锚点词时，候选分块需命中的最低英文锚点比例（与语料规模无关）
+    lexical_min_ascii_ratio: float = 0.5
+    #当中英文混排查询未命中英文锚点时，若整体词项覆盖率达到该强匹配阈值仍予以保留（支持中英同义表达）
+    lexical_strong_coverage: float = 0.3
     #候选分块数量的倍数，检索时会多取一些候选再选择最终结果
     candidate_multiplier: int = 4
     #RRF排名融合的平滑参数
@@ -36,7 +42,8 @@ class RAGConfig:
     #配置对象后自动执行检查
     def __post_init__(self):
         for name, value in vars(self).items():
-            if name in ("retrieval_mode", "vector_score_threshold"):
+            if name in ("retrieval_mode", "vector_score_threshold",
+                        "lexical_min_ascii_ratio", "lexical_strong_coverage"):
                 continue
             if type(value) is not int or value <= 0:
                 raise ValueError(f"{name} must be a positive integer")
@@ -50,6 +57,10 @@ class RAGConfig:
         value = self.vector_score_threshold
         if type(value) not in (int, float) or not math.isfinite(value) or not -1 <= value <= 1:
             raise ValueError("vector_score_threshold must be between -1 and 1")
+        for ratio_name in ("lexical_min_ascii_ratio", "lexical_strong_coverage"):
+            ratio = getattr(self, ratio_name)
+            if type(ratio) not in (int, float) or not math.isfinite(ratio) or not 0 <= ratio <= 1:
+                raise ValueError(f"{ratio_name} must be between 0 and 1")
         if self.vector_sync_limit > 100:
             raise ValueError("vector_sync_limit must be <= 100")
 

@@ -1,6 +1,6 @@
 # LLM 适配层
 
-> 文档同步说明（2026-11-30）：当前源码、Web/Streamlit 入口和验证方式见 [根目录 README](../README.md)。原 `tests/` 目录已移除；当前内置基准位于 [eval/](../eval/)，统一入口为 `python -m scripts.run_eval`。下文明确标注的历史测试、数据量和评测结果仅保留开发记录，不作为当前验收结论。
+> 文档同步说明（2026-11-30）：当前源码、Web 入口和验证方式见 [根目录 README](../README.md)。原 `tests/` 与旧 Streamlit 页面已移除；当前内置基准位于 [eval/](../eval/)，统一入口为 `python -m scripts.run_eval`。下文明确标注的历史测试、数据量和评测结果仅保留开发记录，不作为当前验收结论。
 
 为 Agent 提供同步、异步、文本、函数工具调用和流式生成能力。配置、请求校验、响应解析与 SDK 生命周期分开管理；应用通过公开接口调用模型。
 
@@ -70,7 +70,7 @@ def ask(model: TextModel, question: str) -> str:
     return model.complete_text([{"role": "user", "content": question}])
 ```
 
-项目只有一个公开 `Agent`，使用结构化响应或收齐后的流式响应执行原生工具调用，并支持可选记忆；参见 [agents/README.md](../agents/README.md) 和 [流式回答](../note/流式回答.md)。
+项目只有一个公开 `Agent`，使用结构化响应或收齐后的流式响应执行原生工具调用，并支持可选记忆；参见 [agents/README.md](../agents/README.md) 和 [流式回答](../docs/notes/流式回答.md)。
 
 ## 配置规则
 

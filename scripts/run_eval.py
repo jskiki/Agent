@@ -19,7 +19,7 @@ import tempfile
 from time import monotonic
 from typing import Any
 
-from application.agent_service import AcceptanceWorkspace, AgentService, RunOptions
+from application.agent_service import AgentService, AgentWorkspace, RunOptions
 from application.report_task import DocumentSelection, ReportTask, ReportTaskRequest, SOURCE_MARKER
 from application.semantic_verifier import extract_report_claims, run_semantic_audit
 from infrastructure.settings import PROJECT_ROOT
@@ -322,7 +322,7 @@ def run_long_report_suite(*, live: bool, map_shard_chars: int = 4500) -> dict[st
         root = Path(tmp).resolve()
         db_path = str(root / "long_report.db")
         report_dir = root / "reports"
-        ws = AcceptanceWorkspace()
+        ws = AgentWorkspace()
         session = ws.activate("eval-long-report", "bench-session", db_path)
         service = AgentService(
             llm_factory=LLMClient.from_env,
@@ -445,6 +445,15 @@ def run_long_report_suite(*, live: bool, map_shard_chars: int = 4500) -> dict[st
             injection_details={"forbidden_absent": forbidden_absent, "risk_retained": risk_retained},
             semantic_audit_status=audit.get("status"),
             semantic_audit_counts=audit.get("counts"),
+            semantic_audit_error=audit.get("error_type"),
+            # 保存非“有支持”的逐条核验明细与报告正文，便于诊断核验器误判与报告质量。
+            semantic_audit_flagged=[
+                {key: item.get(key) for key in ("verdict", "section", "claim_text", "cited_ids", "reason")}
+                for item in audit.get("audits", ()) if item.get("verdict") != "supported"
+            ],
+            report_body=report_body,
+            # 第一层硬验收确认过的引用来源，配合 report_body 可离线重放语义核验。
+            verification_sources=list(ver.get("sources") or ()),
             needle_details=needle_details,
         )
     return result
@@ -485,7 +494,7 @@ def run_memory_suite(*, live: bool, limit: int | None = None) -> dict[str, Any]:
         with tempfile.TemporaryDirectory(prefix=f"eval-mem-{c['id']}-") as tmp:
             db_path = str(Path(tmp) / "mem.db")
             user_id = f"eval-mem-{c['id']}"
-            ws = AcceptanceWorkspace()
+            ws = AgentWorkspace()
             service = AgentService(llm_factory=LLMClient.from_env)
 
             # 如用例需要预置跨会话记忆，先写入独立旧会话 seed-session，再在新会话 test-session 提问。
@@ -577,7 +586,7 @@ def run_memory_suite(*, live: bool, limit: int | None = None) -> dict[str, Any]:
 # ==============================================================================
 def render_markdown_scorecard(summary: dict[str, Any]) -> str:
     lines = [
-        "# Hello Agent 量化评测成绩单",
+        "# VeriAgent 量化评测成绩单",
         "",
         f"- **评测时间**：`{summary['generated_at']}`",
         f"- **运行模式**：`{summary['mode']}`",
@@ -672,15 +681,22 @@ def render_markdown_scorecard(summary: dict[str, Any]) -> str:
         lr = suites["long_report"]
         lines.append("## 4. Map-Reduce 长文档多针召回明细")
         ms = lr.get("map_stage") or {}
+        err_suffix = f" ({lr['semantic_audit_error']})" if lr.get("semantic_audit_error") else ""
         lines.append(
             f"- 耗时：`{lr['elapsed_seconds']}s` · 分片：`{ms.get('completed_shards')}/{ms.get('total_shards')}` · "
             f"核验证据卡：`{ms.get('evidence_count')}` · 累计 Token：`{ms.get('total_tokens')}` · "
-            f"第二层核验：`{lr.get('semantic_audit_status')}` `{lr.get('semantic_audit_counts')}`"
+            f"第二层核验：`{lr.get('semantic_audit_status')}`{err_suffix} `{lr.get('semantic_audit_counts')}`"
         )
         lines.append("| 事实针 | 文档 | 位置 | 证据卡命中 | 最终报告命中 |")
         lines.append("| --- | --- | --- | --- | --- |")
         for n in lr["needle_details"]:
             lines.append(f"| `{n['id']}` | {n['source_doc']} | {n['position']} | {'✓' if n['in_evidence'] else '✕'} | {'✓' if n['in_report'] else '✕'} |")
+        flagged = [a for a in lr.get("semantic_audit_flagged", []) if a["verdict"] in ("contradicted", "unsupported", "uncited_claim")]
+        if flagged:
+            lines.append("")
+            lines.append("**第二层核验高风险论断**：")
+            for a in flagged:
+                lines.append(f"- `{a['verdict']}` {' '.join(a.get('cited_ids') or [])} — {a['claim_text']}（{a['reason']}）")
         failed_shards = [sh for sh in lr.get("shard_details", []) if sh["status"] != "completed"]
         if failed_shards:
             lines.append("")
@@ -704,7 +720,7 @@ def render_markdown_scorecard(summary: dict[str, Any]) -> str:
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="Hello Agent 统一评测运行器")
+    parser = argparse.ArgumentParser(description="VeriAgent 统一评测运行器")
     parser.add_argument("--suite", choices=(*ALL_SUITES, "all"), default="all", help="要运行的评测套件")
     parser.add_argument("--dry-run", action="store_true", help="离线校验全部数据集格式并运行词法基线（不调用 LLM）")
     parser.add_argument("--live", action="store_true", help="调用 .env 配置的真实模型跑分")

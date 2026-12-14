@@ -172,11 +172,11 @@ class DocumentReadTool(Tool):
         return payload
 
 #一次注册搜索、列表和阅读工具
-def register_document_tools(registry, repository, *, user_id, retriever=None):
+def register_document_tools(registry, repository, *, user_id, retriever=None, citation_labels=None):
     """Register search and browsing with one turn-local citation namespace; return the search tool."""
     from tools.rag_tool import RAGTool
 
-    labels = {}
+    labels = {} if citation_labels is None else citation_labels
     search = RAGTool(repository, user_id=user_id, retriever=retriever, citation_labels=labels)
     registry.register_tool(search)
     registry.register_tool(DocumentListTool(repository, user_id=user_id))

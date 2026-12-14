@@ -8,6 +8,7 @@ from tools.base import Tool, ToolParameter
 
 REPORT_POLICY = (
     "报告只有工具返回 ok=true、status=saved 才能声称保存成功。"
+    "若本轮或上文工具结果已包含用户要求写入报告的关键依据与来源信息，直接整理正文并调用 report_write 导出，无需重复检索。"
     "报告正文由你根据实际信息整理，format 为 markdown、txt 或 json，filename 只能是文件名，不能含目录。"
     "JSON 报告的 content 传合法 JSON 文本。依据文档生成报告时，将实际文件来源、版本和行号写入报告，"
     "不能只留下脱离本轮对话后无法理解的引用编号。不要声称工具替你核验了报告中的事实。"

@@ -1,7 +1,6 @@
 """FastAPI + SSE 应用入口：python -X utf8 -m api.server。"""
 from dataclasses import asdict
 import os
-from pathlib import Path
 from threading import RLock
 from urllib.parse import quote
 from uuid import uuid4
@@ -16,8 +15,10 @@ from api.schemas import (
     MemorySearchDTO, MemoryUpdateDTO, ReportExpectedIdDTO, ReportResumeDTO,
     ReportReviewDTO, ReportTaskCreateDTO, SyncIndexesDTO,
 )
-from application.agent_service import AcceptanceWorkspace, AgentService
-from application.conversation import AcceptanceSession, DEFAULT_DB_PATH, SessionScope, TurnJournal
+from application.agent_service import AgentService, AgentWorkspace
+from application.conversation import (
+    AgentSession, DEFAULT_DB_PATH, DEFAULT_USER_ID, SessionScope, TurnJournal,
+)
 from application.report_task import SOURCE_MARKER
 from application.run_progress import event_row
 from infrastructure.settings import PROJECT_ROOT
@@ -47,41 +48,41 @@ def _http_error(exc: Exception) -> HTTPException:
 
 def create_app(*, service: AgentService | None = None, broker: RunBroker | None = None) -> FastAPI:
     app = FastAPI(
-        title="Hello Agent · 可验证个人知识助手",
+        title="VeriAgent · 可验证研究与知识分析 Agent",
         version="2.0.0",
-        description="基于原生 Function Calling、多层长期记忆、混合 RAG 与 Map-Reduce 双层报告验收的 Agent 工作台 API。",
+        description="基于原生 Function Calling、分层长期记忆治理、混合 RAG 与 Map-Reduce 双层核验报告流水线的 Agent 工作台 API。",
     )
     svc = service or AgentService()
     run_broker = broker or RunBroker()
-    workspace = AcceptanceWorkspace()
+    workspace = AgentWorkspace()
     ws_lock = RLock()
 
-    def _get_or_create_session(user_id: str, session_id: str | None, db_path: str) -> AcceptanceSession:
+    def _get_or_create_session(user_id: str, session_id: str | None, db_path: str) -> AgentSession:
         scope = SessionScope(user_id, session_id if session_id is not None else str(uuid4()), db_path)
         with ws_lock:
             session = workspace.sessions.get(scope)
             if session is None:
-                session = AcceptanceSession(scope)
+                session = AgentSession(scope)
                 workspace.sessions[scope] = session
             workspace.active = session
             return session
 
-    def _load_session_snapshot(user_id: str, session_id: str | None, db_path: str) -> AcceptanceSession:
+    def _load_session_snapshot(user_id: str, session_id: str | None, db_path: str) -> AgentSession:
         """从 SQLite 读取最新会话快照，避免与后台运行中的 session.lock 互相阻塞。"""
         scope = SessionScope(user_id, session_id if session_id is not None else str(uuid4()), db_path)
-        snapshot = AcceptanceSession(scope)
+        snapshot = AgentSession(scope)
         snapshot.refresh()
         return snapshot
 
     # ===== 健康检查 =====
     @app.get("/api/health")
     def health():
-        return {"ok": True, "service": "hello-agent", "default_db_path": DEFAULT_DB_PATH}
+        return {"ok": True, "service": "veri-agent", "default_db_path": DEFAULT_DB_PATH}
 
     # ===== 会话管理 =====
     @app.get("/api/sessions")
     def list_sessions(
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         db_path: str = Query(default=DEFAULT_DB_PATH),
         limit: int = Query(default=100, ge=1, le=200),
     ):
@@ -111,7 +112,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
     @app.get("/api/sessions/{session_id}")
     def get_session_detail(
         session_id: str,
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
         try:
@@ -131,7 +132,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
     @app.post("/api/sessions/{session_id}/clear")
     def clear_session_recent(
         session_id: str,
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
         try:
@@ -146,7 +147,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
     def start_chat(
         session_id: str,
         body: ChatRequestDTO,
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
         try:
@@ -214,7 +215,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
     def start_report_task(
         session_id: str,
         body: ReportTaskCreateDTO,
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
         try:
@@ -264,7 +265,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
         session_id: str,
         turn_id: str,
         body: ReportResumeDTO,
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
         try:
@@ -310,7 +311,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
         session_id: str,
         turn_id: str,
         body: ReportExpectedIdDTO,
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
         try:
@@ -325,7 +326,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
         session_id: str,
         turn_id: str,
         body: ReportReviewDTO,
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
         try:
@@ -342,7 +343,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
         session_id: str,
         turn_id: str,
         body: ReportExpectedIdDTO,
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
         try:
@@ -357,7 +358,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
         session_id: str,
         turn_id: str,
         expected_id: str = Query(..., min_length=1),
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
         try:
@@ -381,7 +382,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
         session_id: str,
         turn_id: str,
         expected_id: str = Query(..., min_length=1),
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
         try:
@@ -400,7 +401,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
     # ===== 知识库（RAG） =====
     @app.get("/api/documents")
     def list_documents(
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         session_id: str = Query(default="default"),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
@@ -416,7 +417,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
     @app.post("/api/documents/upload")
     async def upload_documents(
         files: list[UploadFile] = File(...),
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         session_id: str = Query(default="default"),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
@@ -434,7 +435,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
     @app.delete("/api/documents/{document_id}")
     def delete_document_endpoint(
         document_id: str,
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         session_id: str = Query(default="default"),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
@@ -448,7 +449,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
     @app.post("/api/documents/search")
     def search_documents_endpoint(
         body: DocumentSearchDTO,
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         session_id: str = Query(default="default"),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
@@ -460,7 +461,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
 
     @app.post("/api/documents/sync")
     def sync_documents_endpoint(
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         session_id: str = Query(default="default"),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
@@ -473,7 +474,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
     # ===== 记忆系统 =====
     @app.get("/api/memory")
     def inspect_memory(
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         session_id: str = Query(default="default"),
         db_path: str = Query(default=DEFAULT_DB_PATH),
         limit: int = Query(default=30, ge=1, le=100),
@@ -488,7 +489,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
     @app.post("/api/memory/search")
     def search_memory_endpoint(
         body: MemorySearchDTO,
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         session_id: str = Query(default="default"),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
@@ -506,7 +507,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
         memory_type: str,
         memory_id: str,
         body: MemoryUpdateDTO,
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         session_id: str = Query(default="default"),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
@@ -524,7 +525,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
         memory_type: str,
         memory_id: str,
         purge_history: bool = Query(default=False),
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         session_id: str = Query(default="default"),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
@@ -537,7 +538,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
     @app.get("/api/memory/semantic/{memory_id}/history")
     def memory_history_endpoint(
         memory_id: str,
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         session_id: str = Query(default="default"),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
@@ -551,7 +552,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
     def review_candidate_endpoint(
         candidate_id: str,
         body: CandidateReviewDTO,
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         session_id: str = Query(default="default"),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):
@@ -564,7 +565,7 @@ def create_app(*, service: AgentService | None = None, broker: RunBroker | None 
     @app.post("/api/memory/sync")
     def sync_memory_indexes_endpoint(
         body: SyncIndexesDTO,
-        user_id: str = Query(default="acceptance-user-a"),
+        user_id: str = Query(default=DEFAULT_USER_ID),
         session_id: str = Query(default="default"),
         db_path: str = Query(default=DEFAULT_DB_PATH),
     ):

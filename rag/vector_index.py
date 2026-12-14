@@ -28,16 +28,17 @@ class RAGVectorBusyError(RAGVectorError):
 
 #向量同步和查询
 class RAGVectorIndex:
-    def __init__(self, repository, embedding, store, *, user_id):
+    def __init__(self, repository, embedding, store, *, user_id, initialize=True):
         if embedding.dimensions != store.config.dimensions:
             raise ValueError("Embedding and RAG vector dimensions differ")
         self.repository, self.embedding, self.store = repository, embedding, store
         self.user_id = repository._user(user_id)
         self.target = hashlib.sha256((store.config.url.rstrip("/") + ":" + store.config.collection
             + ":" + embedding.model_key + ":" + str(embedding.dimensions) + ":rag-v1").encode()).hexdigest()
-        store.ensure_collection()
-        repository.register_vector_target(self.target,user_id=self.user_id,model_key=embedding.model_key,
-                                          collection=store.config.collection,dimensions=embedding.dimensions)
+        if initialize:
+            store.ensure_collection()
+            repository.register_vector_target(self.target,user_id=self.user_id,model_key=embedding.model_key,
+                                              collection=store.config.collection,dimensions=embedding.dimensions)
 
     #同步入口，负责并发控制
     def sync_pending(self, *, user_id, limit=None):

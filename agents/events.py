@@ -14,6 +14,9 @@ EventKind = Literal[
     "plan_created", "shard_started", "shard_completed", "shard_failed",
     "reduce_started", "reduce_completed",
     "semantic_audit_started", "semantic_audit_completed",
+    "research_started", "research_task_started", "research_progress",
+    "research_task_completed", "research_completed",
+    "budget_updated", "budget_extended", "budget_phase_changed", "research_budget_updated",
     "commit_started", "commit_completed", "run_finished",
 ]
 

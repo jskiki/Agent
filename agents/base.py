@@ -14,6 +14,8 @@ from uuid import uuid4
 from agents.message import Message
 from llms import LanguageModel, LLMResponse, TokenUsage, LLMTimeoutError
 from agents.config import AgentConfig
+from agents.budget import BudgetExceeded, ExecutionBudget
+from agents.adaptive import AdaptiveBudgetController, BudgetFinalizationError
 from agents.errors import AgentBusyError
 from agents.types import AgentResult, RunStatus, ToolExecution
 from agents._reading import DocumentReadTracker
@@ -49,6 +51,11 @@ class RunState:
     streaming: bool = False
     on_tool_result: Callable[[ToolExecution], None] | None = None
     text: TextEmitter = field(default_factory=TextEmitter)
+    budget: ExecutionBudget | None = None
+    budget_reserve: int = 0
+    controller: AdaptiveBudgetController | None = None
+    policy_phase: str | None = None
+    policy_grants: int = 0
 
     def emit(self, kind, **details):
         self.events.emit(kind, step=self.steps, tool_calls=self.tool_calls, **details)
@@ -63,6 +70,8 @@ class RunState:
             raise TypeError("on_tool_result must not return an awaitable.")
 
     def check(self):
+        if self.budget is not None:
+            self.budget.check()
         if self.cancellation is not None and self.cancellation.is_set():
             raise _StopRun("cancelled")
         if self.config.timeout_seconds is not None and self.remaining <= 0:
@@ -75,11 +84,13 @@ class RunState:
     def options(self, options):
         self.check()
         options = deepcopy(options)
-        if self.config.timeout_seconds is not None:
-            requested = options.get("timeout", self.remaining)
+        remaining = min(self.remaining if self.config.timeout_seconds is not None else float("inf"),
+                        self.budget.remaining if self.budget is not None else float("inf"))
+        if math.isfinite(remaining):
+            requested = options.get("timeout", remaining)
             if type(requested) not in (int, float) or not math.isfinite(requested) or requested <= 0:
                 raise ValueError("timeout must be a positive number.")
-            options["timeout"] = min(requested, self.remaining)
+            options["timeout"] = min(requested, remaining)
             # SDK retries are excluded from the wall-clock budget unless disabled.
             options["max_retries"] = 0
         return options
@@ -92,21 +103,46 @@ class RunState:
         size = len(json.dumps(messages, ensure_ascii=False, allow_nan=False))
         if size > self.config.max_context_chars:
             raise _StopRun("context_limit")
+        if self.budget is not None:
+            self.budget.acquire("model", reserve=self.budget_reserve)
         self.steps += 1
 
     def before_tool(self):
         self.check()
         if self.tool_calls >= self.config.max_tool_calls:
             raise _StopRun("tool_limit")
+        if self.budget is not None:
+            self.budget.acquire("tool", reserve=self.budget_reserve)
         self.tool_calls += 1
 
     def add_usage(self, usage):
+        if self.budget is not None:
+            self.budget.add_usage(usage)
         if usage is None:
             return
         previous = self.usage or TokenUsage(0, 0, 0)
         self.usage = TokenUsage(previous.prompt_tokens + usage.prompt_tokens,
                                 previous.completion_tokens + usage.completion_tokens,
                                 previous.total_tokens + usage.total_tokens)
+
+    def prepare_policy(self, *, before_tool=False):
+        if self.controller is None:
+            return
+        view = self.controller.prepare(steps=self.steps, tool_calls=self.tool_calls,
+            max_steps=self.config.max_steps, max_tool_calls=self.config.max_tool_calls,
+            remaining_seconds=self.remaining if self.config.timeout_seconds is not None else float("inf"),
+            reading_pending=self.reading.incomplete, allow_extension=not before_tool)
+        details = {key: view[key] for key in ("role", "phase", "reason", "model_allowance", "tool_allowance",
+                   "remaining_model_calls", "remaining_tool_calls", "remaining_seconds")}
+        details.update(unique_sources=view["progress"]["unique_sources"],
+                       no_progress_attempts=view["progress"]["no_progress_attempts"])
+        if len(self.controller.grants) > self.policy_grants:
+            self.emit("budget_extended", **details)
+        if self.policy_phase != self.controller.phase:
+            self.emit("budget_phase_changed", **details)
+        self.policy_phase, self.policy_grants = self.controller.phase, len(self.controller.grants)
+        if not before_tool:
+            self.emit("budget_updated", **details)
 
 
 class Agent:
@@ -180,12 +216,21 @@ class Agent:
                 session_id: str | None = None, on_event: EventCallback | None = None,
                 stream: bool = False, on_text: TextCallback | None = None,
                 on_tool_result: Callable[[ToolExecution], None] | None = None,
+                budget: ExecutionBudget | None = None, budget_reserve: int = 0,
+                controller: AdaptiveBudgetController | None = None,
                 **model_options: Any) -> AgentResult:
         """Return a receipt even on model/tool failure; configuration errors raise."""
         with self._exclusive():
             validate_callback(on_event)
             validate_callback(on_text, "on_text")
             validate_callback(on_tool_result, "on_tool_result")
+            if budget is not None and not isinstance(budget, ExecutionBudget):
+                raise TypeError("budget must be ExecutionBudget.")
+            if type(budget_reserve) is not int or budget_reserve < 0:
+                raise ValueError("budget_reserve must be nonnegative.")
+            if controller is not None and (not isinstance(controller, AdaptiveBudgetController)
+                    or controller.budget is not budget or controller.reserve != budget_reserve):
+                raise ValueError("Adaptive controller must share this run's budget and reservation.")
             if type(stream) is not bool:
                 raise ValueError("stream must be boolean.")
             if stream and (not callable(getattr(self.llm, "stream", None))
@@ -209,6 +254,8 @@ class Agent:
                     raise ValueError("timeout must be finite and positive.")
             user_id, session_id = self._validate_scope(user_id, session_id)
             state = RunState(turn_id.strip() if turn_id is not None else str(uuid4()), self.config, cancellation)
+            state.budget, state.budget_reserve = budget, budget_reserve
+            state.controller = controller
             state.events = RunEventEmitter(state.turn_id, on_event, started=state.started)
             state.streaming, state.text = stream, TextEmitter(on_text)
             state.on_tool_result = on_tool_result
@@ -225,8 +272,10 @@ class Agent:
                 self._commit_turn(input_text, answer, state, user_id, session_id)
                 state.emit("commit_completed", consolidation_state=(
                     self.last_memory_consolidation.state if self.last_memory_consolidation is not None else None))
-            except _StopRun as exc:
+            except (_StopRun, BudgetExceeded) as exc:
                 status = exc.status
+                if status == "failed":
+                    error_type = type(exc).__name__
             except StreamContextLimit:
                 status = "context_limit"
             except (LLMTimeoutError, TimeoutError) as exc:
@@ -234,6 +283,11 @@ class Agent:
             except Exception as exc:
                 status, error_type = "failed", type(exc).__name__
             state.emit("run_finished", status=status, error_type=error_type)
+            policy = deepcopy(controller.snapshot()) if controller is not None else None
+            if policy is not None:
+                policy.update(steps=state.steps, tool_calls=state.tool_calls, termination=status,
+                              stop_reason=(controller.reason if controller.finalizing else
+                                           "model_answer" if status == "completed" else status))
             result = AgentResult(turn_id=state.turn_id, status=status, answer=answer if status == "completed" else None,
                                  steps=state.steps, tool_calls=state.tool_calls,
                                  elapsed_seconds=monotonic() - state.started,
@@ -241,6 +295,7 @@ class Agent:
                                  reading_progress=tuple(state.reading.reports()),
                                  events=tuple(deepcopy(state.events.events)),
                                  callback_errors=state.events.callback_errors + state.text.callback_errors,
+                                 budget_policy=policy,
                                  **self._result_metadata())
             self.last_result = result
             return result
@@ -302,11 +357,21 @@ class Agent:
                 del previous[:2]
         seen_ids = set()
         while True:
-            messages = system + previous + interaction
+            state.prepare_policy()
+            current_system = ([{"role": "system", "content": system_prompt + state.controller.feedback()}]
+                              if state.controller is not None else system)
+            messages = current_system + previous + interaction
             state.model_step(self._budget_messages(messages, tools))
             request_options = state.options(options)
             if tools:
-                request_options.update(tools=tools.schemas, tool_choice="auto")
+                finalizing = state.controller is not None and state.controller.finalizing
+                request_options.update(tools=tools.schemas, tool_choice="none" if finalizing else "auto")
+                if finalizing:
+                    token_keys = [key for key in ("max_tokens", "max_completion_tokens") if key in request_options]
+                    for key in token_keys:
+                        request_options[key] = min(request_options[key], 1200) if request_options[key] is not None else 1200
+                    if not token_keys:
+                        request_options["max_tokens"] = 1200
             state.emit("model_started")
             state.check()
             request_options = state.options(request_options)
@@ -331,6 +396,8 @@ class Agent:
             state.check()
             if not response.tool_calls:
                 answer = response.require_text()
+                if state.controller is not None and state.controller.finalizing and state.reading.incomplete:
+                    raise _StopRun("incomplete")
                 continuation = state.reading.continuation()
                 if continuation is not None:
                     if continuation == "":
@@ -346,6 +413,8 @@ class Agent:
                     raise _StopRun("context_limit")
                 self._final_reasoning = response.reasoning_content
                 return answer
+            if state.controller is not None and state.controller.finalizing:
+                raise BudgetFinalizationError("Tools are disabled during budget finalization.")
             if not tools or response.finish_reason != "tool_calls" or response.refusal:
                 raise RuntimeError("Model did not return a completed tool request.")
             ids = [call.id for call in response.tool_calls]
@@ -362,11 +431,14 @@ class Agent:
             self._current_history.append(deepcopy(assistant))
             memory_changed = False
             for call in response.tool_calls:
+                state.prepare_policy(before_tool=True)
                 state.before_tool()
                 state.emit("tool_started", tool_name=call.name, call_id=call.id)
                 state.check()
                 receipt, raw_output = tools.invoke(call.name, call.arguments, call_id=call.id,
-                                                   output_limit=state.config.max_tool_output_chars)
+                    output_limit=state.config.max_tool_output_chars,
+                    blocked_reason=(state.controller.reason if state.controller is not None
+                                    and state.controller.finalizing else None))
                 state.observations.append(receipt)
                 self._current_observations.append(ToolObservation(
                     tool_name=call.name, tool_input=call.arguments,
@@ -381,6 +453,8 @@ class Agent:
                            duration_seconds=receipt.elapsed_seconds, truncated=receipt.truncated)
                 previous_progress = state.reading.reports()
                 state.reading.observe(receipt, raw_output)
+                if state.controller is not None:
+                    state.controller.observe(receipt)
                 if state.reading.reports() != previous_progress:
                     state.emit("reading_progress", progress=state.reading.reports())
                 if state.reading.feedback_truncated:

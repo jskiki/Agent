@@ -3,7 +3,7 @@ from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from application.conversation import DEFAULT_DB_PATH, RunOptions
+from application.conversation import DEFAULT_DB_PATH, DEFAULT_USER_ID, RunOptions
 from application.report_task import DocumentSelection, ReportTaskRequest
 
 
@@ -18,19 +18,21 @@ class RunOptionsDTO(StrictDTO):
     auto_write: bool = False
     rag: bool = False
     rag_mode: Literal["lexical", "vector", "hybrid"] = "lexical"
+    web_search: bool = False
     shell: bool = False
     stream: bool = True
+    multi_agent: bool = False
 
     def to_domain(self) -> RunOptions:
         return RunOptions(
             vectors=self.vectors, graph=self.graph, auto_recall=self.auto_recall,
             auto_write=self.auto_write, rag=self.rag, rag_mode=self.rag_mode,
-            shell=self.shell, stream=self.stream,
+            web_search=self.web_search, shell=self.shell, stream=self.stream, multi_agent=self.multi_agent,
         )
 
 
 class CreateSessionDTO(StrictDTO):
-    user_id: str = Field(default="acceptance-user-a", min_length=1, max_length=128)
+    user_id: str = Field(default=DEFAULT_USER_ID, min_length=1, max_length=128)
     session_id: str | None = None
     db_path: str = Field(default=DEFAULT_DB_PATH, min_length=1, max_length=500)
 

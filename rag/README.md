@@ -1,4 +1,4 @@
-> 文档同步说明（2026-11-30）：当前源码、Web/Streamlit 入口和验证方式见 [根目录 README](../README.md)。原 `tests/` 目录已移除；当前内置基准位于 [eval/](../eval/)，统一入口为 `python -m scripts.run_eval`。下文明确标注的历史测试、数据量和评测结果仅保留开发记录，不作为当前验收结论。
+> 文档同步说明（2026-11-30）：当前源码、Web 入口和验证方式见 [根目录 README](../README.md)。原 `tests/` 与旧 Streamlit 页面已移除；当前内置基准位于 [eval/](../eval/)，统一入口为 `python -m scripts.run_eval`。下文明确标注的历史测试、数据量和评测结果仅保留开发记录，不作为当前验收结论。
 
 `rag/` 负责 **文档导入、分块、存储、检索和来源引用**。当前支持 TXT/Markdown 的关键词、向量语义和组合检索，最终答案由 `Agent` 调用模型生成。
 
@@ -71,19 +71,19 @@ QDRANT_RAG_COLLECTION=agent_documents
 导入并同步一批向量：
 
 ```powershell
-.\.venv-ui\Scripts\python.exe -X utf8 -m scripts.ingest_documents note --user-id acceptance-user-a --db-path data/acceptance_memory.db --vectors
+.\.venv\Scripts\python.exe -X utf8 -m scripts.ingest_documents docs/notes --user-id default-user --db-path data/agent_workspace.db --vectors
 ```
 
 重试同步，每批最多 100 个任务；报告 pending 大于 0 时继续运行：
 
 ```powershell
-.\.venv-ui\Scripts\python.exe -X utf8 -m scripts.sync_rag --user-id acceptance-user-a --db-path data/acceptance_memory.db
+.\.venv\Scripts\python.exe -X utf8 -m scripts.sync_rag --user-id default-user --db-path data/agent_workspace.db
 ```
 
 使用组合检索对话：
 
 ```powershell
-.\.venv-ui\Scripts\python.exe -X utf8 -m scripts.chat_with_memory --user-id acceptance-user-a --db-path data/acceptance_memory.db --rag --rag-mode hybrid
+.\.venv\Scripts\python.exe -X utf8 -m scripts.chat_with_memory --user-id default-user --db-path data/agent_workspace.db --rag --rag-mode hybrid
 ```
 
 ### 评估与历史基线
@@ -97,13 +97,13 @@ QDRANT_RAG_COLLECTION=agent_documents
 无需网络的词法评估：
 
 ```powershell
-.\.venv-ui\Scripts\python.exe -X utf8 -m scripts.evaluate_rag --dataset your_rag_dataset --mode lexical --output data/rag_lexical_eval.json
+.\.venv\Scripts\python.exe -X utf8 -m scripts.evaluate_rag --dataset your_rag_dataset --mode lexical --output data/rag_lexical_eval.json
 ```
 
 使用实际 Embedding/Qdrant 比较三种模式：
 
 ```powershell
-.\.venv-ui\Scripts\python.exe -X utf8 -m scripts.evaluate_rag --dataset your_rag_dataset --mode all --db-path data/rag_eval.db --sync --output data/rag_all_eval.json
+.\.venv\Scripts\python.exe -X utf8 -m scripts.evaluate_rag --dataset your_rag_dataset --mode all --db-path data/rag_eval.db --sync --output data/rag_all_eval.json
 ```
 
 向量评估使用持久化数据库和默认专用用户 rag-eval，保留正文和远端同步台账；请勿混入其他文档。--sync 会真实生成向量。未同步完成或初始化失败时，向量模式标记为 not_ready，不生成误导性质量分数。可以通过 --vector-threshold 和 --rrf-k 调整参数；报告记录语料指纹、配置、分组结果及逐题结果。
@@ -144,12 +144,12 @@ QDRANT_RAG_COLLECTION=agent_documents
 | [infrastructure/storage/qdrant_store.py](../infrastructure/storage/qdrant_store.py) | 调整公共传输逻辑，支持文档存储复用       |
 | [tools/rag_tool.py](../tools/rag_tool.py)     | 接入新的检索调度器                       |
 | [application/agent_service.py](../application/agent_service.py) | 接入检索模式、向量同步和状态查询         |
-| [app.py](../app.py)                         | 页面增加模式选择、同步按钮和状态提示     |
+| [api/server.py](../api/server.py) / [web/](../web/) | Web 工作台模式选择、同步按钮和状态提示     |
 | [scripts/ingest_documents.py](../scripts/ingest_documents.py) | 导入文档后可选择同步向量                 |
 | [scripts/chat_with_memory.py](../scripts/chat_with_memory.py) | 命令行聊天支持选择 RAG 检索模式          |
 | `tests/unit/test_streamlit_app.py`（历史文件，已移除） | 补充页面操作测试                         |
-| [note/记忆系统代码阅读指南.md](../note/记忆系统代码阅读指南.md) | 更新代码阅读说明                         |
-| [note/记忆系统页面验收指南.md](../note/记忆系统页面验收指南.md) | 更新页面验收步骤                         |
+| [docs/notes/记忆系统代码阅读指南.md](../docs/notes/记忆系统代码阅读指南.md) | 更新代码阅读说明                         |
+| `note/记忆系统页面验收指南.md`（历史文件，已移除，规则并入根 README） | 更新页面验收步骤                         |
 
 另外新增 **9 个评测数据文件**，位于 `tests/fixtures/rag_eval`（历史文件，已移除）：
 
@@ -186,7 +186,7 @@ docs/calling.md
 | 7    | [rag/repository.py](repository.py)   | 重点看新增的同步任务记录、版本校验、更新与删除逻辑       |
 | 8    | [rag/context.py](context.py)         | 检索结果如何变成模型能读取的上下文                       |
 | 9    | [tools/rag_tool.py](../tools/rag_tool.py)     | Agent 调用 RAG 工具时，如何进入上述流程                  |
-| 10   | [application/agent_service.py](../application/agent_service.py) → [app.py](../app.py) | 各个组件如何组装，以及页面如何使用它们                   |
+| 10   | [application/agent_service.py](../application/agent_service.py) → [api/server.py](../api/server.py) | 各个组件如何组装，以及 Web 工作台如何使用它们            |
 
 阅读时抓住两条主线：
 

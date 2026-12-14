@@ -6,7 +6,7 @@ from uuid import uuid4
 
 from infrastructure.storage.sqlite_store import SQLiteStore
 from rag.config import RAGConfig
-from rag.retriever import lexical_tokens, query_expression
+from rag.retriever import lexical_tokens, passes_lexical_gate, query_anchor_terms, query_expression
 from rag.schema import (Chunk, DocumentChangedError, DocumentExcerpt, IngestReport,
                         LoadedDocument, RAGInputError, SearchHit)
 
@@ -272,13 +272,15 @@ class RAGRepository:
         expression = query_expression(query, self.config)
         if not expression:
             return []
+        query_terms, ascii_anchors = query_anchor_terms(query, self.config)
+        fetch_limit = min(200, max(limit * 3, 30))
         where, parameters = "", [expression, user_id]
         if document_id is not None:
             if not isinstance(document_id, str) or not document_id.strip():
                 raise ValueError("document_id must be non-empty")
             where = " AND d.id=?"
             parameters.append(document_id)
-        parameters.append(limit)
+        parameters.append(fetch_limit)
         with self.store.transaction() as conn:
             #-bm25(rag_fts, 0.0, 2.0, 1.0) AS score 调用SQLite FTS5内置的bm25()函数（FTS5是SQLite的全文检索模块）
             rows = conn.execute("""SELECT c.id AS chunk_id, c.document_id, d.source, d.filename,
@@ -289,7 +291,15 @@ class RAGRepository:
                 JOIN rag_documents d ON d.id=c.document_id AND d.user_id=c.user_id
                 WHERE rag_fts MATCH ? AND c.user_id=?""" + where + " ORDER BY score DESC, c.id LIMIT ?",
                 parameters).fetchall()
-        return [SearchHit(**dict(row)) for row in rows]
+        hits: list[SearchHit] = []
+        for row in rows:
+            doc_text = f"{row['heading'] or ''} {row['content']}"
+            if not passes_lexical_gate(query_terms, ascii_anchors, doc_text, self.config):
+                continue
+            hits.append(SearchHit(**dict(row)))
+            if len(hits) >= limit:
+                break
+        return hits
 
 
     @staticmethod

@@ -28,6 +28,7 @@ class AgentResult:
     reading_progress: tuple[dict, ...] = ()
     events: tuple[RunEvent, ...] = ()
     callback_errors: int = 0
+    budget_policy: dict | None = None
 
     @property
     def completed(self) -> bool:

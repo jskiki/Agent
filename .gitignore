@@ -30,4 +30,7 @@ __pycache__/
 *.sqlite3-shm
 
 # 本机扫描清单，不作为仓库文档发布
-/note/项目文件完整清单.txt
+/docs/notes/项目文件完整清单.txt
+
+# 系统生成文件
+.DS_Store

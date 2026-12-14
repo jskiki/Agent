@@ -24,9 +24,6 @@ def fact_attributes(item: MemoryItem) -> tuple[str | None, str]:
     # 延迟导入，graph_schema 的 key 规范化也使用本模块。
     from memory.graph_schema import relations_for
 
-    # 延迟导入，graph_schema 的 key 规范化也使用本模块。
-    from memory.graph_schema import relations_for
-
     if item.memory_type != "semantic":
         raise ValueError("语义记忆只接收 semantic 类型")
     if item.source is None:
@@ -34,7 +31,6 @@ def fact_attributes(item: MemoryItem) -> tuple[str | None, str]:
     evidence = item.metadata.get("evidence_type", "user_explicit")
     if evidence not in ("user_explicit", "verified_document"):
         raise ValueError("第一版只保存用户明确表达或已核实文档的事实；模型推测不能直接保存")
-    relations_for(item)
     relations_for(item)
     key = item.metadata.get("fact_key")
     if key is not None:
