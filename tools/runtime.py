@@ -82,10 +82,16 @@ class ToolRuntime:
         return bool(self._bindings)
 
     #校验并执行一次调用
-    def invoke(self, name, tool_input, *, output_limit, call_id=None):
+    def invoke(self, name, tool_input, *, output_limit, call_id=None, blocked_reason=None):
         if type(output_limit) is not int or output_limit < 1:
             raise ValueError("output_limit must be a positive integer.")
         started = monotonic()
+        if blocked_reason is not None:
+            raw = json.dumps({"ok": False, "error": "budget_finalization", "executed": False,
+                              "reason": blocked_reason,
+                              "message": "执行器已进入收尾，此调用未执行。请根据已有证据回答并说明缺口。"}, ensure_ascii=False)
+            return (ToolExecution(name, tool_input, raw[:output_limit], "failure", "BudgetPolicyBlocked",
+                                  call_id, 0.0, len(raw) > output_limit), raw)
         raw_output, error_type, outcome = "", None, "failure"
         binding = self._bindings.get(name)
         try:

@@ -87,7 +87,7 @@ def citation_report(answer: str | None, observations) -> tuple[list[dict], list[
     """Resolve labels only from actual complete tool feedback seen by the model."""
     sources = {}
     for item in observations:
-        if item.tool_name not in ("rag_search", "document_read") or item.truncated:
+        if item.tool_name not in ("rag_search", "document_read", "delegate_research") or item.truncated:
             continue
         try:
             data = json.loads(item.output)
@@ -96,6 +96,10 @@ def citation_report(answer: str | None, observations) -> tuple[list[dict], list[
         if not isinstance(data, dict) or data.get("ok") is not True:
             continue
         for record in data.get("results", []):
+            if not isinstance(record, dict):
+                continue
+            if item.tool_name == "delegate_research" and record.get("retrieval_method") == "web_search":
+                continue
             if isinstance(record, dict) and isinstance(record.get("citation"), str):
                 sources.setdefault(record["citation"], dict(record))
     cited = set(re.findall(r"\[R[1-9][0-9]*\]", answer or ""))

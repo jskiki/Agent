@@ -14,7 +14,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("paths", nargs="+", type=Path, help="文件或目录（目录递归导入 .txt/.md）")
     parser.add_argument("--user-id", required=True)
-    parser.add_argument("--db-path", default="data/acceptance_memory.db")
+    parser.add_argument("--db-path", default="data/agent_workspace.db")
     parser.add_argument("--chunk-chars", type=int, default=1200)
     parser.add_argument("--vectors",action="store_true",help="导入后同步最多 100 个文档向量任务")
     args = parser.parse_args(argv)

@@ -1,4 +1,4 @@
-"""验收应用：保留会话数据，每次操作在当前线程内打开并关闭外部资源。"""
+"""应用服务层：管理会话生命周期与用例装配，每次操作在当前线程内打开并关闭外部资源。"""
 
 from collections.abc import Callable
 from contextlib import ExitStack, contextmanager
@@ -8,10 +8,13 @@ import json
 from uuid import uuid4
 
 from agents import AgentConfig, Agent
+from agents.budget import ExecutionBudget
+from agents.adaptive import AdaptiveBudgetController
 from agents.events import EventCallback, TextCallback, RunEventEmitter, validate_callback
 from infrastructure.embedding import EmbeddingConfig, HTTPEmbedding
 from infrastructure.settings import PROJECT_ROOT
 from infrastructure.shell_executor import ShellExecutor
+from infrastructure.web_search import HTTPWebSearchClient, WebSearchConfig
 from infrastructure.storage.neo4j_store import Neo4jConfig, Neo4jStore
 from infrastructure.storage.qdrant_store import QdrantConfig, QdrantStore
 from infrastructure.storage.sqlite_store import SQLiteStore
@@ -32,6 +35,8 @@ from tools.document_tool import register_document_tools, DocumentListTool, Docum
 from tools.memory_tool import MemoryTool
 from tools.report_tool import ReportWriteTool
 from tools.shell_tool import ShellTool
+from tools.web_search_tool import WebSearchTool
+from tools.research_tool import DelegateResearchTool
 from tools.policy import build_tool_policy
 from rag import DocumentIndexer, RAGRepository
 from rag.retriever import RAGRetriever, query_expression
@@ -40,7 +45,7 @@ from infrastructure.storage.rag_qdrant_store import RAGQdrantConfig, RAGQdrantSt
 
 
 from application.conversation import (
-    DEFAULT_DB_PATH, RunOptions, SessionScope, TurnRecord, AcceptanceSession, AcceptanceWorkspace,
+    DEFAULT_DB_PATH, DEFAULT_USER_ID, RunOptions, SessionScope, TurnRecord, AgentSession, AgentWorkspace,
     session_store, TurnJournal,
 )
 from application.report_pipeline import (
@@ -51,9 +56,11 @@ from application.report_task import (
     prepare_report, verify_report, request_materials, now,
 )
 from application.semantic_verifier import run_semantic_audit
+from application.research import ResearchCoordinator
+from rag.config import RAGConfig
 
 SYSTEM_PROMPT = (
-    "你是用于验收记忆系统的助手。用户要求记住时，必须调用 memory 工具实际保存，"
+    "你是可验证的研究与知识分析助手。用户要求记住时，必须调用 memory 工具实际保存，"
     "事件用 episodic，稳定事实和偏好用 semantic，提供来源，不保存猜测。"
     "姓名使用 fact_key=user.profile.name；解释风格使用 user.preference.answer_style；"
     "回答语言使用 user.preference.language。更新同一事实时保留原 fact_key，"
@@ -66,7 +73,8 @@ SYSTEM_PROMPT = (
 
 class AgentService:
     def __init__(self, *, llm_factory: Callable[[], LanguageModel] = LLMClient.from_env,
-                 rag_embedding_factory=None, rag_store_factory=None, report_dir: str | Path | None = None,
+                 rag_embedding_factory=None, rag_store_factory=None,
+                 web_search_factory=None, report_dir: str | Path | None = None,
                  shell_root: str | Path = PROJECT_ROOT, shell_backend=None, shell_executable=None,
                  map_shard_chars: int = 12_000, map_max_workers: int = 4,
                  reduce_direct_max_chars: int = EVIDENCE_DIRECT_REDUCE_MAX_CHARS):
@@ -80,8 +88,9 @@ class AgentService:
         self.reduce_direct_max_chars = reduce_direct_max_chars
         self.rag_embedding_factory = rag_embedding_factory or (lambda: HTTPEmbedding(EmbeddingConfig.from_env()))
         self.rag_store_factory = rag_store_factory or (lambda: RAGQdrantStore(RAGQdrantConfig.from_env()))
+        self.web_search_factory = web_search_factory or (lambda: HTTPWebSearchClient(WebSearchConfig.from_env()))
 
-    def _rag_retriever(self, repository, user_id, mode, stack):
+    def _rag_retriever(self, repository, user_id, mode, stack, *, read_only=False):
         if mode not in ("lexical","vector","hybrid"):
             raise ValueError("Unknown RAG retrieval mode")
         index,error = None,None
@@ -91,13 +100,45 @@ class AgentService:
                 stack.callback(embedding.close)
                 remote = self.rag_store_factory()
                 stack.callback(remote.close)
-                index = RAGVectorIndex(repository,embedding,remote,user_id=user_id)
+                index = RAGVectorIndex(repository,embedding,remote,user_id=user_id, initialize=not read_only)
             except Exception as exc:
                 error = type(exc).__name__
         return RAGRetriever(repository,vector_index=index,mode=mode,vector_error=error)
 
+    def _research_registry(self, session, options, source, stack):
+        """Fresh thread-owned clients; no memory, writers, Shell, or delegation."""
+        registry = ToolRegistry()
+        if source == "knowledge" and options.rag:
+            sql = stack.enter_context(SQLiteStore(session.scope.db_path, read_only=True))
+            repository = RAGRepository(sql, initialize=False,
+                                       config=RAGConfig(max_context_chars=5000, excerpt_chars=900))
+            retriever = self._rag_retriever(repository, session.scope.user_id, options.rag_mode,
+                                            stack, read_only=True)
+            register_document_tools(registry, repository, user_id=session.scope.user_id, retriever=retriever)
+        elif source == "web" and options.web_search:
+            client = self.web_search_factory()
+            stack.callback(client.close)
+            registry.register_tool(WebSearchTool(client, max_context_chars=5000))
+        else:
+            raise ValueError("Research source is not enabled.")
+        return registry
+
+    @staticmethod
+    def _research_source_current(session, source):
+        if source.get("retrieval_method") == "web_search":
+            return True
+        try:
+            with SQLiteStore(session.scope.db_path, read_only=True) as sql:
+                excerpt = RAGRepository(sql, initialize=False).read_document(
+                    source["document_id"], user_id=session.scope.user_id, revision=source["revision"],
+                    offset=source["start_char"], max_chars=source["end_char"] - source["start_char"])
+                return (excerpt is not None and excerpt.content == source["content"]
+                        and excerpt.content_hash == source["content_hash"])
+        except ValueError:
+            return False
+
     @contextmanager
-    def _manager(self, session: AcceptanceSession, options: RunOptions, *, remote: bool = False):
+    def _manager(self, session: AgentSession, options: RunOptions, *, remote: bool = False):
         with ExitStack() as stack:
             store = stack.enter_context(SQLiteStore(session.scope.db_path))
             episodic = MemoryRepository(store, memory_type="episodic")
@@ -129,7 +170,7 @@ class AgentService:
             )
             yield manager, errors
 
-    def chat(self, session: AcceptanceSession, prompt: str, options: RunOptions,
+    def chat(self, session: AgentSession, prompt: str, options: RunOptions,
              *, turn_id: str | None = None, on_event: EventCallback | None = None,
              on_text: TextCallback | None = None, task_request: ReportTaskRequest | None = None,
              cancellation=None) -> TurnRecord:
@@ -149,7 +190,7 @@ class AgentService:
             if journal.replayed:
                 return record
             task = ReportTask.model_validate_json(json.dumps(record.task)) if record.task else None
-            agent, result = None, None
+            agent, result, budget = None, None, None
 
             def notify(event):
                 journal.observe(event)
@@ -180,6 +221,7 @@ class AgentService:
                             llm = self.llm_factory()
                             llm_stack.callback(llm.close)
                             registry = ToolRegistry()
+                            rag_labels, web_labels = {}, {}
                             if task is None:
                                 registry.register_tool(MemoryTool(manager))
                             report_store = self._report_store(session)
@@ -202,17 +244,45 @@ class AgentService:
                                 if retriever.vector_error:
                                     record.initialization_errors["rag_vector"] = retriever.vector_error
                                 register_document_tools(registry, repository,
-                                                        user_id=session.scope.user_id, retriever=retriever)
+                                                        user_id=session.scope.user_id, retriever=retriever,
+                                                        citation_labels=rag_labels)
+                            if task is None and options.web_search:
+                                try:
+                                    web_client = self.web_search_factory()
+                                    if hasattr(web_client, "close"):
+                                        llm_stack.callback(web_client.close)
+                                    registry.register_tool(WebSearchTool(web_client, citation_labels=web_labels))
+                                except Exception as exc:
+                                    record.initialization_errors["web_search"] = type(exc).__name__
+                            sources = (["knowledge"] if options.rag else []) + (
+                                ["web"] if "web_search" in registry.list_tools() else [])
+                            if task is None and options.multi_agent and sources:
+                                budget = ExecutionBudget(cancellation=cancellation)
+                                coordinator = ResearchCoordinator(
+                                    parent_turn_id=turn_id, available_sources=sources,
+                                    llm_factory=self.llm_factory, budget=budget,
+                                    registry_factory=lambda source, stack: self._research_registry(session, options, source, stack),
+                                    rag_labels=rag_labels, web_labels=web_labels,
+                                    on_progress=lambda kind, **details: events.emit(kind, **details),
+                                    on_update=journal.capture_research,
+                                    source_is_current=lambda row: self._research_source_current(session, row),
+                                )
+                                registry.register_tool(DelegateResearchTool(coordinator))
+                            controller = AdaptiveBudgetController(budget) if budget is not None else None
                             system_prompt = ("你是资料分析助手，按已固定的任务要求交付报告。" if task else SYSTEM_PROMPT)
                             system_prompt += "\n\n" + build_tool_policy(registry)
-                            agent = Agent("记忆验收助手", llm, registry,
+                            agent = Agent("VeriAgent", llm, registry,
                                           memory_manager=None if task else manager,
-                                          config=AgentConfig(max_steps=12, max_tool_calls=16) if task else AgentConfig(max_steps=8),
+                                          config=(AgentConfig(max_steps=12, max_tool_calls=16) if task else
+                                                  AgentConfig(max_steps=16, max_tool_calls=16) if controller else
+                                                  AgentConfig(max_steps=8)),
                                           system_prompt=system_prompt)
                             events.emit("preparation_completed")
                             result = agent.execute(task.prompt() if task else prompt, turn_id=turn_id, on_event=forward,
                                                    on_tool_result=journal.capture_tool,
                                                    cancellation=cancellation,
+                                                   budget=budget,
+                                                   controller=controller,
                                                    stream=options.stream, on_text=on_text)
                             journal.accept_result(result)
             except Exception as exc:
@@ -223,6 +293,12 @@ class AgentService:
                 journal.fail(exc, interrupted=True)
                 raise
             finally:
+                if budget is not None:
+                    for child in record.research_tasks:
+                        if child["status"] == "running":
+                            child.update(status="interrupted", error_type="ResearchInterrupted")
+                    record.execution_budget = budget.snapshot()
+                    record.usage = record.execution_budget["usage"]
                 if task is not None:
                     record.verification = self._verify_report_record(session, record)
                     if task.request.semantic_audit and record.verification["status"] == "needs_review":
@@ -477,7 +553,7 @@ class AgentService:
                 raise ValueError("当前报告或资料未通过复核，请查看最新验收结果")
             return self._report_store(session).read_verified(result["report"])
 
-    def inspect(self, session: AcceptanceSession, *, limit=30, current_session_only=False) -> dict:
+    def inspect(self, session: AgentSession, *, limit=30, current_session_only=False) -> dict:
         """仅查本地正文、候选及索引台账，不调用模型或远端服务。"""
         with session.lock, self._manager(session, RunOptions()) as (manager, _):
             return {
@@ -489,28 +565,28 @@ class AgentService:
                                                   ("semantic", manager.semantic_memory))},
             }
 
-    def review_candidate(self, session: AcceptanceSession, candidate_id: str, *, action: str,
+    def review_candidate(self, session: AgentSession, candidate_id: str, *, action: str,
                          content: str | None = None) -> dict:
         """人工决定不调用模型或远端；索引变更进入已有同步台账。"""
         with session.lock, self._manager(session, RunOptions()) as (manager, _):
             return MemoryReview(manager).review(candidate_id, action=action, content=content)
 
-    def update_memory(self, session: AcceptanceSession, memory_id: str, *, memory_type: str,
+    def update_memory(self, session: AgentSession, memory_id: str, *, memory_type: str,
                       content: str, importance: float, expected_updated_at: str | None = None) -> dict:
         with session.lock, self._manager(session, RunOptions()) as (manager, _):
             return MemoryReview(manager).update(memory_id, memory_type=memory_type, content=content,
                 importance=importance, expected_updated_at=expected_updated_at)
 
-    def delete_memory(self, session: AcceptanceSession, memory_id: str, *, memory_type: str,
+    def delete_memory(self, session: AgentSession, memory_id: str, *, memory_type: str,
                       purge_history: bool = False) -> dict:
         with session.lock, self._manager(session, RunOptions()) as (manager, _):
             return MemoryReview(manager).delete(memory_id, memory_type=memory_type, purge_history=purge_history)
 
-    def history(self, session: AcceptanceSession, memory_id: str) -> list[dict]:
+    def history(self, session: AgentSession, memory_id: str) -> list[dict]:
         with session.lock, self._manager(session, RunOptions()) as (manager, _):
             return manager.history(memory_id)
 
-    def search(self, session: AcceptanceSession, query: str, options: RunOptions,
+    def search(self, session: AgentSession, query: str, options: RunOptions,
                *, current_session_only=False) -> dict:
         with session.lock, self._manager(session, options, remote=True) as (manager, errors):
             results, route_errors = {}, {}
@@ -522,30 +598,30 @@ class AgentService:
                     route_errors[name] = type(exc).__name__
             return {"results": results, "errors": route_errors, "initialization_errors": errors}
 
-    def sync_indexes(self, session: AcceptanceSession, options: RunOptions) -> dict:
+    def sync_indexes(self, session: AgentSession, options: RunOptions) -> dict:
         with session.lock, self._manager(session, options, remote=True) as (manager, errors):
             return {"indexes": MemoryMaintenance(manager).sync_indexes(apply=True),
                     "initialization_errors": errors}
 
-    def ingest_document(self, session: AcceptanceSession, data: bytes, *, filename: str) -> dict:
+    def ingest_document(self, session: AgentSession, data: bytes, *, filename: str) -> dict:
         """Import only into the user scope chosen by the application; no model calls."""
         with session.lock, SQLiteStore(session.scope.db_path) as store:
             indexer = DocumentIndexer(RAGRepository(store), user_id=session.scope.user_id)
             return asdict(indexer.ingest_bytes(data, filename=filename, source="upload:" + filename))
 
-    def documents(self, session: AcceptanceSession) -> list[dict]:
+    def documents(self, session: AgentSession) -> list[dict]:
         with session.lock, SQLiteStore(session.scope.db_path) as store:
             return RAGRepository(store).documents(user_id=session.scope.user_id)
 
-    def search_documents(self, session: AcceptanceSession, query: str) -> list[dict]:
+    def search_documents(self, session: AgentSession, query: str) -> list[dict]:
         with session.lock, SQLiteStore(session.scope.db_path) as store:
             return [asdict(hit) for hit in RAGRepository(store).search(query, user_id=session.scope.user_id)]
 
-    def delete_document(self, session: AcceptanceSession, document_id: str) -> bool:
+    def delete_document(self, session: AgentSession, document_id: str) -> bool:
         with session.lock, SQLiteStore(session.scope.db_path) as store:
             return RAGRepository(store).delete(document_id, user_id=session.scope.user_id)
 
-    def retrieve_documents(self, session: AcceptanceSession, query: str, *, mode="lexical") -> dict:
+    def retrieve_documents(self, session: AgentSession, query: str, *, mode="lexical") -> dict:
         with session.lock, ExitStack() as stack:
             store = stack.enter_context(SQLiteStore(session.scope.db_path))
             repository = RAGRepository(store)
@@ -553,7 +629,7 @@ class AgentService:
             retriever = self._rag_retriever(repository,session.scope.user_id,mode,stack)
             return asdict(retriever.search(query,user_id=session.scope.user_id))
 
-    def sync_document_vectors(self, session: AcceptanceSession, *, limit=100) -> dict:
+    def sync_document_vectors(self, session: AgentSession, *, limit=100) -> dict:
         with session.lock, ExitStack() as stack:
             store = stack.enter_context(SQLiteStore(session.scope.db_path))
             repository = RAGRepository(store)
@@ -564,6 +640,6 @@ class AgentService:
             result["errors"] = {}
             return result
 
-    def document_index_status(self, session: AcceptanceSession) -> list[dict]:
+    def document_index_status(self, session: AgentSession) -> list[dict]:
         with session.lock, SQLiteStore(session.scope.db_path) as store:
             return RAGRepository(store).vector_inventory(user_id=session.scope.user_id)

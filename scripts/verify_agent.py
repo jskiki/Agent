@@ -1,4 +1,4 @@
-"""Temporary Agent acceptance: --offline checks report tasks; --live enables model calls."""
+"""Agent 端到端验证脚本：--offline 检查报告任务全链路，--live 启用真实模型调用。"""
 import argparse
 import hashlib
 import json
@@ -6,7 +6,7 @@ from pathlib import Path
 import tempfile
 from uuid import uuid4
 
-from application.agent_service import AcceptanceWorkspace, AgentService, RunOptions
+from application.agent_service import AgentService, AgentWorkspace, RunOptions
 from llms import LLMClient
 
 
@@ -47,7 +47,7 @@ def run_acceptance(llm_factory, *, thinking="provider_default"):
     phases = []
     with tempfile.TemporaryDirectory(prefix="agent-acceptance-") as directory:
         root = Path(directory).resolve()
-        session = AcceptanceWorkspace().activate("acceptance", "session", str(root / "memory.db"))
+        session = AgentWorkspace().activate("acceptance", "session", str(root / "memory.db"))
         service = AgentService(llm_factory=Recorder)
         code, keyword = uuid4().hex[:12], "probe_" + uuid4().hex[:12]
         middle = "padding " * 1600 + "\n"
@@ -222,7 +222,7 @@ def run_report_task_acceptance():
 
     with tempfile.TemporaryDirectory(prefix="report-task-acceptance-") as directory:
         root = Path(directory)
-        workspace = AcceptanceWorkspace()
+        workspace = AgentWorkspace()
         session = workspace.activate("report-user", "report-session", str(root / "archive.db"))
         service = AgentService(llm_factory=ReportModel)
         a = service.ingest_document(session, "# 方案 A\n方案 A 使用本地数据库。\n成本较低。\n".encode(), filename="a.md")
@@ -251,7 +251,7 @@ def run_report_task_acceptance():
         require("human_approval_completes", record.verification["status"] == "passed" and len(record.task_reviews) == 1)
         refused("stale_review_rejected", lambda: service.review_report_task(session, record.turn_id,
                 expected_id=original, action="reject", comment="旧页面"))
-        reopened = AcceptanceWorkspace().activate("report-user", "report-session", str(root / "archive.db"))
+        reopened = AgentWorkspace().activate("report-user", "report-session", str(root / "archive.db"))
         require("review_survives_restart", reopened.receipts[record.turn_id].verification["status"] == "passed")
         with session_store(session.scope) as archive:
             refused("conditional_review_write", lambda: archive.save_verification(
@@ -722,7 +722,7 @@ def _run_v2_map_reduce_acceptance():
 
     with tempfile.TemporaryDirectory(prefix="report-v2-e2e-") as directory:
         root = Path(directory)
-        workspace = AcceptanceWorkspace()
+        workspace = AgentWorkspace()
         session = workspace.activate("v2-user", "v2-session", str(root / "v2.db"))
         service = AgentService(llm_factory=make_model(), map_shard_chars=5_000, map_max_workers=3)
 
@@ -771,7 +771,7 @@ def _run_v2_map_reduce_acceptance():
                 and b"irrelevant.md" in payload_bytes)
         service.review_report_task(session, rec.turn_id, expected_id=rec.verification["id"], action="approve", comment="核对通过")
         require("human_approval_passes_map_reduce", rec.verification["status"] == "passed")
-        reopened = AcceptanceWorkspace().activate("v2-user", "v2-session", str(root / "v2.db"))
+        reopened = AgentWorkspace().activate("v2-user", "v2-session", str(root / "v2.db"))
         require("map_reduce_review_survives_restart", reopened.receipts["v2-direct"].verification["status"] == "passed")
         refused("cannot_resume_passed_task", lambda: service.resume_report_task(session, "v2-direct"))
 
@@ -1010,7 +1010,7 @@ def _run_v3_semantic_verifier_acceptance():
 
     with tempfile.TemporaryDirectory(prefix="report-v3-semantic-") as directory:
         root = Path(directory)
-        workspace = AcceptanceWorkspace()
+        workspace = AgentWorkspace()
         session = workspace.activate("v3-user", "v3-session", str(root / "v3.db"))
         service = AgentService(llm_factory=make_v3_model(), map_shard_chars=2_000, map_max_workers=2)
         doc_a = service.ingest_document(session, "# 方案 A\n方案A使用本地SQLite数据库，成本较低。\n".encode(), filename="a.md")
@@ -1048,7 +1048,7 @@ def _run_v3_semantic_verifier_acceptance():
         require("review_preserves_semantic_audit",
                 rec.verification["status"] == "passed"
                 and rec.verification.get("semantic_audit", {}).get("counts", {}).get("contradicted") == 1)
-        reopened = AcceptanceWorkspace().activate("v3-user", "v3-session", str(root / "v3.db"))
+        reopened = AgentWorkspace().activate("v3-user", "v3-session", str(root / "v3.db"))
         require("semantic_audit_survives_restart",
                 reopened.receipts["v3-audited"].verification["semantic_audit"]["status"] == "completed")
 
@@ -1082,6 +1082,50 @@ def _run_v3_semantic_verifier_acceptance():
             require("ondemand_rejects_stale_expected_id", False)
         except ValueError:
             require("ondemand_rejects_stale_expected_id", True)
+
+        # 5. 超时二分拆批重试 + 非纯 JSON 稳健解析
+        from application.semantic_verifier import run_semantic_audit
+        from infrastructure.storage.sqlite_store import SQLiteStore
+        from llms.errors import LLMTimeoutError
+        from rag import RAGRepository
+
+        class SplitRetryModel:
+            def __init__(self):
+                self.invocations = 0
+
+            def complete_text(self, messages, **options):
+                self.invocations += 1
+                claims = json.loads(messages[-1]["content"])["claims"]
+                if len(claims) > 1:
+                    raise LLMTimeoutError("simulated oversized batch timeout")
+                item = claims[0]
+                payload = json.dumps({
+                    "audits": [{
+                        "index": item["index"], "claim_text": item["claim_text"],
+                        "cited_ids": item["cited_ids"], "verdict": "supported",
+                        "reason": "与原文一致。", "extra_field": "ignored",
+                    }],
+                }, ensure_ascii=False)
+                return f"核验结果如下：\n```json\n{payload}\n```\n请人工复核。"
+
+        with SQLiteStore(session.scope.db_path, read_only=True) as sql:
+            repo = RAGRepository(sql, initialize=False)
+            ex_a = repo.read_document(doc_a["document_id"], user_id="v3-user")
+            split_llm = SplitRetryModel()
+            split_audit = run_semantic_audit(
+                "## 差异\n方案A使用本地SQLite数据库 [E1]。\n方案A成本较低 [E1]。\n",
+                [{
+                    "citation": "[E1]", "document_id": doc_a["document_id"], "filename": "a.md",
+                    "revision": ex_a.revision, "content_hash": ex_a.content_hash,
+                    "start_line": 1, "end_line": ex_a.end_line,
+                    "start_char": 0, "end_char": len(ex_a.content),
+                }],
+                repo, split_llm, user_id="v3-user", batch_size=2,
+            )
+        require("verifier_split_retry_and_prose_json",
+                split_audit.status == "completed"
+                and split_audit.counts["supported"] == 2
+                and split_llm.invocations == 3)
 
     return checks, calls["count"]
 

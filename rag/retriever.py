@@ -42,6 +42,44 @@ def query_expression(query: str, config: RAGConfig) -> str:
     return " OR ".join(f'"{token}"' for token in tokens)
 
 
+def query_anchor_terms(query: str, config: RAGConfig) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """提取去重后的查询词项与英文技术锚点词（长度 >= 2 且含拉丁字母），用于词法相关性过滤。"""
+    all_terms = tuple(dict.fromkeys(lexical_tokens(query, query=True)))[:config.max_query_terms]
+    ascii_anchors = []
+    for match in TOKEN.finditer(query.casefold()):
+        word = match.group()
+        if not _is_cjk(word) and word not in STOPWORDS and len(word) >= 2 and any("a" <= ch <= "z" for ch in word):
+            ascii_anchors.append(word)
+    return all_terms, tuple(dict.fromkeys(ascii_anchors))
+
+
+def passes_lexical_gate(
+    query_terms: tuple[str, ...],
+    ascii_anchors: tuple[str, ...],
+    doc_text: str,
+    config: RAGConfig,
+) -> bool:
+    """与语料规模无关的词法相关性门控：过滤单词偶发命中与英文专有词脱节的离题候选。"""
+    if not query_terms:
+        return False
+    doc_tokens = set(lexical_tokens(doc_text, query=False))
+    matched_terms = sum(1 for term in query_terms if term in doc_tokens)
+    if matched_terms == 0:
+        return False
+    coverage = matched_terms / len(query_terms)
+    # 1) 较长查询要求满足最低词项命中数（minimum_should_match），抑制单个高频双字偶发命中。
+    if len(query_terms) >= 4 and matched_terms < config.lexical_min_match_terms:
+        return False
+    # 2) 当查询含英文技术锚点词（如 Kubernetes/GraphQL/ERR_GW）时，要求命中足够比例的锚点词；
+    #    若文档采用纯中文同义表述（整体词项覆盖率足够强），则仍予以放行。
+    if ascii_anchors:
+        matched_ascii = sum(1 for term in ascii_anchors if term in doc_tokens)
+        ascii_ratio = matched_ascii / len(ascii_anchors)
+        if ascii_ratio < config.lexical_min_ascii_ratio and coverage < config.lexical_strong_coverage:
+            return False
+    return True
+
+
 class RAGRetriever:
     """统一检索入口，通过结果报告区分未命中、检索失败和单路降级。"""
 

@@ -1,6 +1,6 @@
 # Function Calling 工具层
 
-> 文档同步说明（2026-11-30）：当前源码、Web/Streamlit 入口和验证方式见 [根目录 README](../README.md)。原 `tests/` 目录已移除；当前内置基准位于 [eval/](../eval/)，统一入口为 `python -m scripts.run_eval`。下文明确标注的历史测试、数据量和评测结果仅保留开发记录，不作为当前验收结论。
+> 文档同步说明（2026-11-30）：当前源码、Web 入口和验证方式见 [根目录 README](../README.md)。原 `tests/` 与旧 Streamlit 页面已移除；当前内置基准位于 [eval/](../eval/)，统一入口为 `python -m scripts.run_eval`。下文明确标注的历史测试、数据量和评测结果仅保留开发记录，不作为当前验收结论。
 
 模型通过原生 `tool_calls` 提出调用，工具层解析和校验 JSON 参数，执行本地 Python 代码并返回收据。Agent 负责模型循环、调用次数预算、取消和将结果作为 `role="tool"` 消息交回模型。
 
@@ -19,17 +19,12 @@
 | `document_tool.py` | 已导入文档的分页列表、原文阅读及共享引用注册 |
 | `report_tool.py` | 保存 Markdown/TXT/JSON 报告，返回实际文件收据 |
 | `evidence_tool.py` | Map 分片阅读台账、逐字核验证据卡、无关判定与 Reduce 原文回查 |
+| `web_search_tool.py` | 基于 `httpx` 的联网搜索工具 `web_search` 与 `[W1]` 网页来源引用核对 |
 | `shell_tool.py` | 本地非交互命令工具 `shell_execute`，由应用显式注册 |
-| `search_tool.py` | 网页搜索工具 `SearchTool` 和 `search_web()` |
-| `advanced_search_tool.py` | 多来源搜索 `AdvancedSearchTool` |
-| `calculator_tool.py` | 数学表达式计算 `calculate()` |
-| `tool_chain_manager.py` | 固定工具链和并行调用示例 |
 
 ## 命名约定
 
-沿用项目的 Python 命名习惯：模块和函数使用 `snake_case`，类使用 `PascalCase`。业务工具模块统一使用 `*_tool.py`，基础模块保留 `base.py`、`registry.py`、`runtime.py` 等职责名称；工具名称使用明确的业务名称，例如 `memory`、`rag_search`、`search`、`advanced_search`、`calculator`。
-
-原模块 `memorytool.py`、`ragtool.py`、`search.py`、`my_advanced_search.py`、`my_calculator_tool.py` 分别更名为上表对应模块。项目内导入和文档已同步更新，文件导入请使用新路径。
+沿用项目的 Python 命名习惯：模块和函数使用 `snake_case`，类使用 `PascalCase`。业务工具模块统一使用 `*_tool.py`，基础模块保留 `base.py`、`registry.py`、`runtime.py` 等职责名称；工具名称使用明确的业务名称，例如 `memory`、`rag_search`、`document_list`、`document_read`、`report_write`、`shell_execute`。
 
 ## 工具选择规则
 
@@ -39,6 +34,7 @@
 |---|---|
 | 保存或回顾用户事件、长期偏好、稳定事实 | `memory` |
 | 针对已导入知识库的问题寻找片段和证据 | `rag_search` |
+| 查询公开互联网实时资讯或知识库外公开资料 | `web_search` |
 | 浏览已导入文档清单、按名字寻找 ID | `document_list` |
 | 按实际 ID、行号、版本核对知识库原文与续读 | `document_read` |
 | 导出 Markdown、TXT、JSON 正式报告 | `report_write` |
@@ -250,7 +246,7 @@ DeepSeek 可显式验证思考模式：
 | [rag_tool.py](rag_tool.py) | `RAGTool` 可接收共享的 `citation_labels` 字典，使检索和阅读共用编号，重置时一起清空 |
 | [application/agent_service.py](../application/agent_service.py) | 页面启用文档问答时，统一注册检索、列表和阅读工具，并将阅读来源写入本轮记录 |
 | [scripts/chat_with_memory.py](../scripts/chat_with_memory.py) | `--rag` 模式接入三个文档工具；每轮重置共享引用，回答后打印实际引用的来源和行号 |
-| [app.py](../app.py) | 在来源区域展示原文阅读结果，区分“已读取”和“已检索”，并提示所选范围尚未全部返回的情况 |
+| [web/js/views/chat.js](../web/js/views/chat.js) | 在来源区域展示原文阅读结果，区分“已读取”和“已检索”，并提示所选范围尚未全部返回的情况 |
 | [tools/README.md](README.md) | 记录工具参数、注册方法、续读方式，以及本节文件清单和阅读路线 |
 | [rag/README.md](../rag/README.md) | 补充 RAG 文档浏览能力及其存储接口说明 |
 
@@ -268,7 +264,7 @@ DeepSeek 可显式验证思考模式：
 | 4 | [document_tool.py](document_tool.py)：`DocumentReadTool._render()` | 如何按完整 JSON 长度决定正文长度？为什么使用二分查找？超长单行如何通过字符偏移续读，并保持准确行号和字符位置？ |
 | 5 | [document_tool.py](document_tool.py)：`register_document_tools()`；[rag_tool.py](rag_tool.py)：构造方法和 `reset_citations()` | 三个工具怎样组装？为什么检索和阅读需要共享同一个字典，避免两个不同片段都被编号为 `[R1]`？ |
 | 6 | [rag/context.py](../rag/context.py)：`RAG_POLICY`、`citation_report()` | 模型何时选择列表、检索或阅读？回答中的引用如何对应实际原文？为什么失败或被截断的反馈不能作为已验证来源？ |
-| 7 | [application/agent_service.py](../application/agent_service.py)：`chat()`；[scripts/chat_with_memory.py](../scripts/chat_with_memory.py)：`main()`；[app.py](../app.py)：`render_turn()` | 页面与命令行在哪里注册工具？共享编号在哪里重置？原文和来源怎样显示给用户？ |
+| 7 | [application/agent_service.py](../application/agent_service.py)：`chat()`；[scripts/chat_with_memory.py](../scripts/chat_with_memory.py)：`main()`；[web/js/views/chat.js](../web/js/views/chat.js) | 页面与命令行在哪里注册工具？共享编号在哪里重置？原文和来源怎样显示给用户？ |
 | 8 | `tests/unit/test_document_tools.py`（历史文件，已移除） | 用实际断言确认分页、行号、用户隔离、版本变更、预算和引用的行为 |
 
 以下为原测试覆盖点（对应测试文件已移除），可作为手动核对清单：
@@ -374,7 +370,7 @@ registry.register_tool(ReportWriteTool(store))
 | 1 | [report_tool.py](report_tool.py) | `get_parameters()` 查看三项输入；`run()` 查看成功与失败反馈 |
 | 2 | [infrastructure/storage/report_store.py](../infrastructure/storage/report_store.py) | `SavedReport` 定义收据；`_filename()` 校验名字，`_payload()` 校验及编码内容，`save()` 完成校验后发布 |
 | 3 | [application/agent_service.py](../application/agent_service.py)、[scripts/chat_with_memory.py](../scripts/chat_with_memory.py) | 注册工具，绑定用户、会话和目录，并添加报告使用规则 |
-| 4 | [report_tool.py](report_tool.py)、[app.py](../app.py) | `saved_reports()` 提取完整成功收据；页面和命令行展示实际文件位置 |
+| 4 | [report_tool.py](report_tool.py)、[api/server.py](../api/server.py) | `saved_reports()` 提取完整成功收据；Web 与命令行展示实际文件位置 |
 | 5 | `tests/unit/test_report_tool.py`（历史文件，已移除）、`tests/unit/test_streamlit_app.py`（历史文件，已移除） | 三种格式、用户会话范围、同名写入、失败清理，以及模型失败和页面刷新后的行为 |
 
 报告文件不会自动导入知识库，保存操作也不调用 Embedding 或向量服务。
@@ -454,7 +450,7 @@ PowerShell 模型参数示例：
 | 2 | [infrastructure/shell_executor.py](../infrastructure/shell_executor.py) | `ShellResult` 看结果；`_directory()` 校验路径；`_argv()` 组装后端命令；`_environment()` 控制继承环境 |
 | 3 | [infrastructure/shell_executor.py](../infrastructure/shell_executor.py) | `execute()` 跟进启动、双管道读取、超时和清理；Windows 再看 `_WINDOWS_GATE` 与 `_WindowsJob` |
 | 4 | `tests/unit/test_shell_tool.py`（历史文件，已移除） | 真实子进程、UTF-8、失败退出、路径、超时进程树、大量输出；最后看独立 Agent 的 Shell → report_write 测试 |
-| 5 | [application/agent_service.py](../application/agent_service.py)、[scripts/chat_with_memory.py](../scripts/chat_with_memory.py)、[app.py](../app.py) | `RunOptions.shell`、CLI 参数与页面开关控制注册；执行器的工作区和后端由应用绑定 |
+| 5 | [application/agent_service.py](../application/agent_service.py)、[scripts/chat_with_memory.py](../scripts/chat_with_memory.py)、[api/server.py](../api/server.py) | `RunOptions.shell`、CLI 参数与页面开关控制注册；执行器的工作区和后端由应用绑定 |
 | 6 | `tests/unit/test_shell_integration.py`（历史文件，已移除）、`tests/unit/test_streamlit_app.py`（历史文件，已移除） | 默认关闭、显式开启、配置、失败反馈、提交去重与页面刷新不重放 |
 
 历史测试文件已移除。本节原测试命令不再适用；当前可运行的验证入口及覆盖范围见 [根目录 README](../README.md#离线验证)。
@@ -516,10 +512,6 @@ registry.register_callable(total, strict=True)
 [registry.py](registry.py)	已重构为 ToolRegistry，管理工具注册、查询和执行快照
 [memory_tool.py](memory_tool.py)	将记忆系统操作开放给模型
 [rag_tool.py](rag_tool.py)	将文档检索包装为 rag_search 工具
-[calculator_tool.py](calculator_tool.py)	计算数学表达式
-[search_tool.py](search_tool.py)	通过 SerpAPI 搜索网页
-[advanced_search_tool.py](advanced_search_tool.py)	整合多个搜索来源
-[tool_chain_manager.py](tool_chain_manager.py)	固定步骤工具链和线程池并行调用封装，尚未接入 Agent 主流程
 __init__.py	导出工具层公开接口
 
 
@@ -532,7 +524,6 @@ __init__.py	导出工具层公开接口
 5	runtime.py	这是执行主线。重点读 __init__()、schemas、invoke()，串起“准备工具 → 校验 → 执行 → 收据”
 6	schema.py	理解为什么要区分业务 Schema 和严格模式 Schema，以及 null 怎样恢复为默认参数
 7	rag_tool.py → memory_tool.py	先看简单的文档检索工具，再看包含多种 action 和业务校验的记忆工具
-8	计算、搜索、工具链文件	看具体业务实现；工具链文件放最后阅读
 
 
 阅读时抓住两条主线：
@@ -548,7 +539,6 @@ Agent 创建 ToolRuntime
   → 生成 ToolExecution
   → Agent 将结果交回模型
 最后读 [agents/base.py 的 `_execute()`](../agents/base.py)，就能看到工具层与模型循环怎样衔接。
-整理过程中还纠正了上次误改的类名：并行执行类恢复为 AsyncToolExecutor，相关模块导入检查通过。
 
 
 
@@ -573,9 +563,6 @@ ToolRegistry 注册工具
 读 schema.py 时，先理解 validate_parameters()，再看 strict_parameters() 和 restore_optional_arguments()。重点分清：模型收到的严格参数定义与Python 函数实际接收的参数之间为什么需要转换。
 剩余文件放到第二遍：
 文件	适合何时读
-calculator_tool.py	想看简单函数工具时，顺着 calculate() → create_calculator_registry()；它使用 register_callable()，参数名为 expression
-search_tool.py、advanced_search_tool.py	学习外部搜索 API 接入、多来源选择时
-tool_chain_manager.py	学习预设步骤串联和线程池执行时；当前页面的模型工具循环由 Agent._execute() 负责
 evaluation.py	理解工具调用后，再研究如何评估模型是否选对工具、传对参数
 __init__.py	最后扫一遍，确认对外公开的接口
 

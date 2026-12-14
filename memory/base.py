@@ -13,7 +13,7 @@ from pydantic import (
 )
 
 
-MemoryType = Literal["working", "episodic", "semantic", "perceptual"]
+MemoryType = Literal["working", "episodic", "semantic"]
 NonEmptyText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 Importance = Annotated[float, Field(ge=0, le=1, allow_inf_nan=False)] #allow_inf_nan=False表示不允许无穷大和NaN值
 

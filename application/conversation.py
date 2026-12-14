@@ -13,10 +13,12 @@ from infrastructure.storage.session_store import SessionStore
 from memory.types.working import WorkingMemory
 from tools.types import ToolExecution
 from tools.report_tool import saved_reports
+from tools.web_search_tool import web_citation_report
 from rag.context import citation_report, retrieval_reports
 
 
-DEFAULT_DB_PATH = "data/acceptance_memory.db"
+DEFAULT_USER_ID = "default-user"
+DEFAULT_DB_PATH = "data/agent_workspace.db"
 
 
 @dataclass(frozen=True)
@@ -27,13 +29,17 @@ class RunOptions:
     auto_write: bool = False
     rag: bool = False
     rag_mode: str = "lexical"
+    web_search: bool = False
     shell: bool = False
     stream: bool = False
+    multi_agent: bool = False
 
     def __post_init__(self):
-        if any(type(getattr(self,name)) is not bool for name in ("vectors","graph","auto_recall","auto_write","rag","shell","stream")):
+        if any(type(getattr(self, name)) is not bool for name in (
+            "vectors", "graph", "auto_recall", "auto_write", "rag", "web_search", "shell", "stream", "multi_agent"
+        )):
             raise ValueError("功能开关必须是布尔值")
-        if self.rag_mode not in ("lexical","vector","hybrid"):
+        if self.rag_mode not in ("lexical", "vector", "hybrid"):
             raise ValueError("文档检索模式无效")
 
 
@@ -50,7 +56,7 @@ class SessionScope:
                 raise ValueError(f"{name} 不能为空")
             object.__setattr__(self, name, value.strip())
         if self.db_path == ":memory:":
-            raise ValueError("验收页面需要持久 SQLite 文件")
+            raise ValueError("工作区需要持久 SQLite 文件")
         path = Path(self.db_path).expanduser()
         path = path if path.is_absolute() else PROJECT_ROOT / path
         object.__setattr__(self, "db_path", str(path.resolve()))
@@ -81,6 +87,10 @@ class TurnRecord:
     verification: dict | None = None
     task_reviews: list[dict] = field(default_factory=list)
     map_stage: dict | None = None
+    research_tasks: list[dict] = field(default_factory=list)
+    usage: dict | None = None
+    execution_budget: dict | None = None
+    budget_policy: dict | None = None
 
     @classmethod
     def restore(cls, payload):
@@ -96,11 +106,11 @@ def session_store(scope):
 
 
 @dataclass
-class AcceptanceSession:
+class AgentSession:
     scope: SessionScope
     working: WorkingMemory = field(default_factory=WorkingMemory)
     turns: list[TurnRecord] = field(default_factory=list)
-    # 不保存 SQLite/HTTP/LLM 客户端，Streamlit 下一次运行可以换线程。
+    # 不保存 SQLite/HTTP/LLM 客户端，支持跨后台线程安全访问。
     lock: RLock = field(default_factory=RLock, repr=False)
     receipts: dict[str, TurnRecord] = field(default_factory=dict, repr=False)
     _context_turns: tuple[str, ...] = field(default=(), repr=False)
@@ -149,16 +159,16 @@ class AcceptanceSession:
             # 保留持久执行收据，重启后重放旧提交也不会再次执行。
 
 
-class AcceptanceWorkspace:
-    """浏览器持有轻量会话对象，聊天档案与长期记忆通过 SQLite 共享。"""
+class AgentWorkspace:
+    """工作区会话管理器，聊天档案与长期记忆通过 SQLite 共享。"""
 
     def __init__(self):
-        self.sessions: dict[SessionScope, AcceptanceSession] = {}
-        self.active: AcceptanceSession | None = None
+        self.sessions: dict[SessionScope, AgentSession] = {}
+        self.active: AgentSession | None = None
 
     def activate(self, user_id: str, session_id: str | None = None, db_path=DEFAULT_DB_PATH):
         scope = SessionScope(user_id, session_id if session_id is not None else str(uuid4()), db_path)
-        session = self.sessions.get(scope) or AcceptanceSession(scope)
+        session = self.sessions.get(scope) or AgentSession(scope)
         session.refresh()
         self.sessions[scope] = session
         self.active = session
@@ -251,11 +261,17 @@ class TurnJournal:
         elif event.kind == "context_completed":
             self.record.context_chars = event.details["context_chars"]
 
+    @staticmethod
+    def _all_citations(answer, observations):
+        rag_sources, rag_unknown = citation_report(answer, observations)
+        web_sources, web_unknown = web_citation_report(answer, observations)
+        return rag_sources + web_sources, rag_unknown + web_unknown
+
     def _append_receipt(self, receipt):
         self._receipts.append(deepcopy(receipt))
         self.record.observations.append(asdict(receipt))
         self.record.reports.extend(saved_reports((receipt,)))
-        sources, _ = citation_report(None, (receipt,))
+        sources, _ = self._all_citations(None, (receipt,))
         known = {row["citation"] for row in self.record.sources}
         self.record.sources.extend(row for row in sources if row["citation"] not in known)
         self.record.rag_reports.extend(retrieval_reports((receipt,)))
@@ -267,9 +283,16 @@ class TurnJournal:
         self._append_receipt(receipt)
         self._persist()
 
+    def capture_research(self, records):
+        """Called only by the parent thread, including intermediate child receipts."""
+        self.record.research_tasks = deepcopy(records)
+        self._persist()
+
     def accept_result(self, result):
         record = self.record
         record.answer, record.state, record.error_type = result.answer, result.status, result.error_type
+        record.usage = asdict(result.usage) if result.usage else None
+        record.budget_policy = deepcopy(result.budget_policy)
         if tuple(self._receipts) != result.observations:
             # Reconcile a result produced without all checkpoints, rather than reading live Agent state.
             self._receipts = []
@@ -277,7 +300,7 @@ class TurnJournal:
             for receipt in result.observations:
                 self._append_receipt(receipt)
         # Only the completed answer can determine which verified sources were cited.
-        record.sources, record.unknown_citations = citation_report(result.answer, self._receipts)
+        record.sources, record.unknown_citations = self._all_citations(result.answer, self._receipts)
         record.recall = result.recall.model_dump(mode="json") if result.recall is not None else None
         record.consolidation = result.consolidation.model_dump(mode="json") if result.consolidation is not None else None
         record.context_chars = result.context_chars

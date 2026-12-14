@@ -12,6 +12,11 @@ _LABELS = {
     "shard_completed": "分片阅读完成", "shard_failed": "分片阅读失败",
     "reduce_started": "汇总证据撰写报告", "reduce_completed": "报告撰写完成",
     "semantic_audit_started": "语义一致性核验", "semantic_audit_completed": "语义核验完成",
+    "research_started": "委派研究任务", "research_task_started": "研究子任务开始",
+    "research_progress": "子助手研究中", "research_task_completed": "研究子任务结束",
+    "research_completed": "研究证据汇总",
+    "budget_updated": "更新执行预算", "budget_extended": "按进展追加额度",
+    "budget_phase_changed": "调整执行阶段", "research_budget_updated": "更新子任务预算",
     "commit_started": "保存对话与整理记忆",
     "commit_completed": "对话处理完成", "run_finished": "运行结束",
 }
@@ -21,6 +26,12 @@ _STATUSES = {
     "context_limit": "上下文达到上限",
 }
 _OUTCOMES = {"success": "成功", "failure": "失败", "unknown": "结果未声明成功状态"}
+_PHASES = {"research": "研究", "replan": "调整研究策略", "finalize": "收尾"}
+_BUDGET_REASONS = {"initial_allowance": "初始额度", "progress_extension": "持续取得新证据或完成实际操作",
+    "progress_resumed": "恢复进展", "no_progress_replan": "连续无新增证据，尝试换策略",
+    "no_progress": "换策略后仍无新增证据", "soft_allowance_spent": "阶段额度已用完",
+    "model_reserve": "保留汇总调用", "tool_reserve": "工具额度不足",
+    "time_reserve": "预留收尾时间", "token_reserve": "预留回答 token"}
 
 
 def event_row(event: dict) -> dict:
@@ -42,6 +53,23 @@ def event_row(event: dict) -> dict:
                             for p in details["progress"])
     elif kind == "context_completed":
         summary = f"记忆上下文 {details['context_chars']} 字符"
+    elif kind == "research_started":
+        summary = f"第 {details['batch']} 批 · {details['task_count']} 个独立子任务"
+    elif kind in ("budget_updated", "budget_extended", "budget_phase_changed", "research_budget_updated"):
+        prefix = f"子任务 #{details['task_id'].rsplit(':', 1)[-1]} · " if details.get("task_id") else ""
+        summary = (prefix + _PHASES.get(details["phase"], details["phase"])
+                   + f" · 阶段模型/工具额度 {details['model_allowance']}/{details['tool_allowance']}"
+                   + f" · 余 {details['remaining_seconds']:.0f} 秒 · 来源 {details['unique_sources']} 个"
+                   + " · " + _BUDGET_REASONS.get(details["reason"], details["reason"]))
+    elif kind in ("research_task_started", "research_progress", "research_task_completed"):
+        source = "知识库" if details["source"] == "knowledge" else "公开网页"
+        summary = f"子任务 #{details['task_id'].rsplit(':', 1)[-1]} · {source}"
+        if details.get("tool_name"):
+            summary += " · " + details["tool_name"]
+        if details.get("status"):
+            summary += " · " + _STATUSES.get(details["status"], details["status"])
+    elif kind == "research_completed":
+        summary = f"完成 {details['completed_tasks']}/{details['task_count']} 个子任务 · {details['status']}"
     elif kind == "plan_created":
         summary = f"共 {details['total_shards']} 片 · 复用 {details['reused_shards']} 片 · 待读 {details['pending_shards']} 片"
     elif kind == "shard_started":

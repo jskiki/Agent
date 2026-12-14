@@ -18,7 +18,7 @@ def open_vector_index(repository, *, user_id, stack):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--user-id",required=True)
-    parser.add_argument("--db-path",default="data/acceptance_memory.db")
+    parser.add_argument("--db-path",default="data/agent_workspace.db")
     parser.add_argument("--limit",type=int,default=100)
     args = parser.parse_args(argv)
     if not 1 <= args.limit <= 100:

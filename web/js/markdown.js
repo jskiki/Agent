@@ -1,4 +1,4 @@
-/** 零依赖安全 Markdown 渲染器：防 XSS、支持代码块/表格/引用与可点击 [E1]/[R1] 引用徽章 + 风险句高亮 */
+/** 零依赖安全 Markdown 渲染器：防 XSS、支持代码块/表格/引用与可点击 [E1]/[R1]/[W1] 引用徽章 + 风险句高亮 */
 
 export function escapeHtml(str) {
   return String(str ?? "")
@@ -41,10 +41,10 @@ function renderInline(text, { clickableCitations = true, riskAudits = [] } = {})
   // 粗体 / 斜体
   html = html.replace(/\*\*([^*]+)\*\*/g, "<strong>$1</strong>");
   html = html.replace(/(?<!\*)\*([^*\n]+)\*(?!\*)/g, "<em>$1</em>");
-  // 可点击引用编号 [E1] / [R1]
+  // 可点击引用编号 [E1] / [R1] / [W1]
   if (clickableCitations) {
     html = html.replace(
-      /(\[(?:E|R)[1-9][0-9]*\])/g,
+      /(\[(?:E|R|W)[1-9][0-9]*\])/g,
       `<button type="button" class="cite-pill" data-citation="$1">$1</button>`
     );
   }

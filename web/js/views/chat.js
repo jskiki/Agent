@@ -16,6 +16,20 @@ const STATE_WARNINGS = {
   incomplete: "指定文档范围尚未读完",
 };
 
+function renderResearchTasks(tasks) {
+  if (!tasks.length) return "";
+  const statuses = { running: "研究中", completed: "完成", failed: "失败", cancelled: "已取消", interrupted: "已中断",
+    timed_out: "超时", step_limit: "达到模型预算", tool_limit: "达到工具预算", incomplete: "阅读未完成",
+    context_limit: "达到上下文预算" };
+  return `<div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:12px">${tasks.map((t) => `
+    <div class="card" style="padding:8px 12px;flex:1;min-width:160px">
+      <strong style="font-size:12px">研究 #${escapeHtml(t.task_id.split(":").at(-1))} · ${t.source === "knowledge" ? "知识库" : "公开网页"}</strong>
+      <div class="stage-sub">${escapeHtml(statuses[t.status] || t.status)}</div>
+      ${t.budget_status ? `<div class="stage-sub">${escapeHtml({ research: "取证中", replan: "调整检索策略", finalize: "整理已有证据" }[t.budget_status.phase] || t.budget_status.phase)} · ${Number(t.budget_status.unique_sources || 0)} 个来源</div>` : ""}
+      ${t.question ? `<div style="font-size:12px;margin-top:4px">${escapeHtml(t.question)}</div>` : ""}
+    </div>`).join("")}</div>`;
+}
+
 function renderTurnCard(turn, idx) {
   const sources = turn.sources || [];
   const reports = turn.reports || [];
@@ -41,6 +55,9 @@ function renderTurnCard(turn, idx) {
     const vStatus = turn.verification?.status || "未验收";
     notices += `<div style="margin-top:10px"><span class="badge badge-info">📑 报告任务（${escapeHtml(vStatus)}）· 请在“报告任务”工作区查看验收与审核</span></div>`;
   }
+  if (turn.initialization_errors?.web_search) {
+    notices += `<div style="margin-top:8px"><span class="badge badge-warn">⚠ 联网搜索初始化失败（${escapeHtml(turn.initialization_errors.web_search)}），请检查 .env 中的搜索 API 密钥</span></div>`;
+  }
   if (turn.unknown_citations?.length) {
     notices += `<div style="margin-top:8px"><span class="badge badge-warn">⚠ 未对应检索结果的引用：${escapeHtml(turn.unknown_citations.join("、"))}</span></div>`;
   }
@@ -53,6 +70,7 @@ function renderTurnCard(turn, idx) {
       <div class="msg-user">${escapeHtml(turn.prompt)}</div>
       <div class="msg-assistant">
         ${bodyHtml}
+        ${renderResearchTasks(turn.research_tasks || [])}
         ${notices}
         <div class="msg-meta">
           <span>${Number(turn.elapsed_seconds || 0).toFixed(2)} 秒 · 工具 ${observations.length} 次</span>
@@ -92,6 +110,12 @@ export function renderChatView(container, ctx) {
             <option value="hybrid" ${opt.rag_mode === "hybrid" ? "selected" : ""}>RRF 组合</option>
           </select>
         ` : ""}
+        <label class="toggle-pill ${opt.web_search ? "active" : ""}" title="启用基于 httpx 的联网搜索（需配置 TAVILY_API_KEY 或 SERPAPI_API_KEY）">
+          <input type="checkbox" data-opt="web_search" ${opt.web_search ? "checked" : ""} /> 联网搜索
+        </label>
+        <label class="toggle-pill ${opt.multi_agent ? "active" : ""}" title="复杂问题可按需委派研究子助手，使用已开启的知识库或联网搜索；简单问题直接回答">
+          <input type="checkbox" data-opt="multi_agent" ${opt.multi_agent ? "checked" : ""} ${!opt.rag && !opt.web_search ? "disabled" : ""} /> 按需协作
+        </label>
         <label class="toggle-pill ${opt.auto_write ? "active" : ""}" title="对话后自动提取记忆候选，待你在记忆页审核">
           <input type="checkbox" data-opt="auto_write" ${opt.auto_write ? "checked" : ""} /> 提取候选
         </label>
@@ -134,6 +158,7 @@ export function renderChatView(container, ctx) {
               <div class="md-prose" id="live-chat-answer">
                 ${live.text ? renderMarkdown(live.text, { clickableCitations: false }) : '<span style="color:var(--ink-muted)">思考与调度工具中…</span>'}
               </div>
+              ${renderResearchTasks(Object.values(live.researchTasks || {}))}
             </div>
           </div>`
             : ""

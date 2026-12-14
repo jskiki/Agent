@@ -7,10 +7,10 @@ import { renderMemoryView } from "./views/memory.js";
 import { renderKnowledgeView } from "./views/knowledge.js";
 
 const state = {
-  scope: { user_id: "acceptance-user-a", session_id: null, db_path: "data/acceptance_memory.db" },
+  scope: { user_id: "default-user", session_id: null, db_path: "data/agent_workspace.db" },
   options: {
     vectors: false, graph: false, auto_recall: true, auto_write: false,
-    rag: true, rag_mode: "lexical", shell: false, stream: true,
+    rag: true, rag_mode: "lexical", web_search: false, shell: false, stream: true, multi_agent: true,
   },
   view: "chat",
   sessions: [],
@@ -119,13 +119,21 @@ function render() {
 
 function attachChatStream(turnId, promptText) {
   state.unsubChat?.();
-  state.liveChat = { turnId, prompt: promptText, text: "", statusLabel: "正在准备回答…", events: [] };
+  state.liveChat = { turnId, prompt: promptText, text: "", statusLabel: "正在准备回答…", events: [], researchTasks: {} };
   render();
   state.unsubChat = subscribeRun(turnId, {
     onEvent: ({ event, row }) => {
       if (!state.liveChat) return;
       state.liveChat.events.push(row);
       state.liveChat.statusLabel = row["阶段"] + (row["说明"] ? `：${row["说明"]}` : "");
+      if (event.kind === "research_task_started" || event.kind === "research_task_completed" || event.kind === "research_budget_updated") {
+        const d = event.details || {};
+        state.liveChat.researchTasks[d.task_id] = {
+          ...(state.liveChat.researchTasks[d.task_id] || {}), ...d,
+          status: d.status || "running",
+          ...(event.kind === "research_budget_updated" ? { budget_status: d } : {}),
+        };
+      }
       if (
         ["model_started", "model_failed", "reading_continuation"].includes(event.kind) ||
         (event.kind === "model_completed" && event.details?.requested_tools)
@@ -374,9 +382,29 @@ const actions = {
       return;
     }
     const html = ordered
-      .map(
-        (s) => `
-      <div class="card" style="padding:12px 14px;${s.citation === focusCitation ? "border-color:var(--accent);box-shadow:0 0 0 2px rgba(37,99,235,0.12)" : ""}">
+      .map((s) => {
+        const highlight = s.citation === focusCitation ? "border-color:var(--accent);box-shadow:0 0 0 2px rgba(37,99,235,0.12)" : "";
+        if (s.retrieval_method === "web_search") {
+          const safeUrl = typeof s.url === "string" && /^https?:\/\//i.test(s.url) ? s.url : "";
+          const badge = s.provider ? `web · ${s.provider}` : "web_search";
+          const meta = [s.source, s.published_date].filter(Boolean).join(" · ");
+          return `
+      <div class="card" style="padding:12px 14px;${highlight}">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
+          <span class="cite-pill" style="cursor:default">${escapeHtml(s.citation)}</span>
+          <span class="badge badge-info">${escapeHtml(badge)}</span>
+        </div>
+        <div style="font-weight:600;font-size:13px">${
+          safeUrl
+            ? `<a href="${escapeHtml(safeUrl)}" target="_blank" rel="noopener noreferrer" style="color:var(--accent);text-decoration:none">${escapeHtml(s.title || safeUrl)}</a>`
+            : escapeHtml(s.title || "外部网页")
+        }</div>
+        ${meta ? `<div class="stage-sub" style="margin-bottom:8px">${escapeHtml(meta)}</div>` : ""}
+        <div class="quote-box">${escapeHtml(s.content || "")}</div>
+      </div>`;
+        }
+        return `
+      <div class="card" style="padding:12px 14px;${highlight}">
         <div style="display:flex;align-items:center;justify-content:space-between;gap:6px;margin-bottom:6px">
           <span class="cite-pill" style="cursor:default">${escapeHtml(s.citation)}</span>
           <span class="badge badge-muted">${escapeHtml(s.retrieval_method || "")}</span>
@@ -384,10 +412,17 @@ const actions = {
         <div style="font-weight:600;font-size:13px">${escapeHtml(s.filename)} · 版本 ${s.revision}</div>
         <div class="stage-sub" style="margin-bottom:8px">行 ${s.start_line}–${s.end_line}${s.heading ? ` · ${escapeHtml(s.heading)}` : ""}</div>
         <div class="quote-box">${escapeHtml(s.content || "")}</div>
-      </div>`
-      )
+      </div>`;
+      })
       .join("");
-    openInspector(focusCitation ? `来源定位 ${focusCitation}` : `全部来源 (${ordered.length})`, "来自 SQLite 固定版本原文", html);
+    const hasWeb = ordered.some((s) => s.retrieval_method === "web_search");
+    const hasLocal = ordered.some((s) => s.retrieval_method !== "web_search");
+    const sub = hasWeb && hasLocal
+      ? "包含本地固定版本原文与外部联网摘要"
+      : hasWeb
+      ? "来自外部联网搜索摘要（不可信参考数据）"
+      : "来自 SQLite 固定版本原文";
+    openInspector(focusCitation ? `来源定位 ${focusCitation}` : `全部来源 (${ordered.length})`, sub, html);
   },
 
   openAuditInspector(item) {
@@ -418,6 +453,22 @@ const actions = {
     const rows = turn.event_rows || [];
     const obs = turn.observations || [];
     const html = `
+      ${turn.execution_budget ? `<div class="card" style="padding:12px 14px">
+        <div class="card-title">主助手与研究子助手合计</div>
+        <div class="stage-sub">模型 ${turn.execution_budget.model_calls}/${turn.execution_budget.max_model_calls} 次 · 工具 ${turn.execution_budget.tool_calls}/${turn.execution_budget.max_tool_calls} 次${turn.usage ? ` · ${turn.usage.total_tokens} tokens${turn.execution_budget.usage_complete ? "" : "（部分请求未返回用量）"}` : " · 模型未报告 token 用量"}</div>
+        ${turn.budget_policy ? `<div class="stage-sub">自适应预算：${escapeHtml(turn.budget_policy.phase)} · ${escapeHtml(turn.budget_policy.stop_reason)} · 追加 ${(turn.budget_policy.grants || []).length} 次</div>` : ""}
+      </div>` : ""}
+      ${(turn.research_tasks || []).map((task) => `<div class="card" style="padding:12px 14px">
+        <details><summary style="cursor:pointer"><strong>研究子任务 #${escapeHtml(task.task_id.split(":").at(-1))}</strong> · ${task.source === "knowledge" ? "知识库" : "公开网页"} · ${escapeHtml(task.status)}</summary>
+        <div class="quote-box" style="margin-top:8px">${escapeHtml(task.question)}</div>
+        <div class="stage-sub" style="margin-top:8px">${escapeHtml(task.task_id)} · ${Number(task.elapsed_seconds || 0).toFixed(2)} 秒 · 工具 ${(task.observations || []).length} 次${task.error_type ? ` · ${escapeHtml(task.error_type)}` : ""}</div>
+        ${task.budget_policy ? `<div class="stage-sub">停止原因：${escapeHtml(task.budget_policy.stop_reason)} · 来源 ${task.budget_policy.progress?.unique_sources || 0} 个 · 新增证据驱动追加 ${(task.budget_policy.grants || []).length} 次</div>
+        <details><summary>预算与证据进度</summary><div class="quote-box">${escapeHtml(JSON.stringify(task.budget_policy, null, 2))}</div></details>` : ""}
+        <div class="quote-box" style="margin-top:8px">${escapeHtml(task.answer || "未产出完整研究结论")}</div>
+        ${Object.keys(task.citation_map || {}).length ? `<div class="stage-sub">子任务引用 → 本轮引用：${escapeHtml(Object.entries(task.citation_map).map(([from, to]) => `${from} → ${to}`).join("，"))}</div>` : ""}
+        ${(task.observations || []).map((o) => `<details style="margin-top:6px"><summary>${escapeHtml(o.tool_name)} · ${escapeHtml(o.outcome)}</summary><div class="quote-box">${escapeHtml(o.output)}</div></details>`).join("")}
+        </details>
+      </div>`).join("")}
       <div class="card" style="padding:12px 14px">
         <div class="card-title" style="margin-bottom:8px">执行时间线</div>
         ${rows.map((r) => `<div style="font-size:12px;padding:4px 0;border-bottom:1px solid var(--border)"><strong>#${r["序号"]} ${escapeHtml(r["阶段"])}</strong> <span class="stage-sub">${r["经过秒数"]}s · ${escapeHtml(r["说明"] || "")}</span></div>`).join("") || '<div class="stage-sub">无事件</div>'}

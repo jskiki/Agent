@@ -1,10 +1,10 @@
 # 记忆系统：工作记忆、情景记忆与语义记忆
 
-> 文档同步说明（2026-11-30）：当前源码、Web/Streamlit 入口和验证方式见 [根目录 README](../README.md)。原 `tests/` 目录已移除；当前内置基准位于 [eval/](../eval/)，统一入口为 `python -m scripts.run_eval`。下文明确标注的历史测试、数据量和评测结果仅保留开发记录，不作为当前验收结论。
+> 文档同步说明（2026-11-30）：当前源码、Web 入口和验证方式见 [根目录 README](../README.md)。原 `tests/` 与旧 Streamlit 页面已移除；当前内置基准位于 [eval/](../eval/)，统一入口为 `python -m scripts.run_eval`。下文明确标注的历史测试、数据量和评测结果仅保留开发记录，不作为当前验收结论。
 
 文件职责和分阶段代码阅读顺序见 [记忆系统代码阅读指南](../note/记忆系统代码阅读指南.md)。
 
-Web 工作台通过 `python -m api.server` 启动，默认地址为 <http://127.0.0.1:8000>，“记忆”工作区支持查询、编辑、删除、事实历史和候选审核。保留的 Streamlit 操作步骤见 [页面验收指南](../note/记忆系统页面验收指南.md)。
+Web 工作台通过 `python -m api.server` 启动，默认地址为 <http://127.0.0.1:8000>，“记忆”工作区支持查询、编辑、删除、事实历史和候选审核。
 
 已实现数据结构、行为配置、工作记忆、上下文整理、SQLite 持久化情景/语义记忆、可选向量检索及 Neo4j 关系检索。MemoryManager 和 MemoryTool 将 working/episodic/semantic 统一接入 Agent；工作记忆自动记录问答，回答前自动召回相关长期记忆和明确偏好。回答后可显式开启候选提取与受控长期保存，默认关闭；MemoryTool 继续支持明确保存和纠正。MemoryMaintenance 提供默认预览的过期清理、显式遗忘、候选清除与索引重试。
 
@@ -331,7 +331,7 @@ python -X utf8 -m scripts.check_graph_memory --live
 
 ## 统一管理与 Agent 记忆工具
 
-MemoryManager 在创建时绑定 user_id 和 session_id，身份字段不能重新赋值；每个会话使用一个 manager 和工具注册表，底层 WorkingMemory/EpisodicMemory/SemanticMemory 服务可共享。当前支持 working、episodic、semantic，perceptual 尚未实现，不会自动改存其他类型。
+MemoryManager 在创建时绑定 user_id 和 session_id，身份字段不能重新赋值；每个会话使用一个 manager 和工具注册表，底层 WorkingMemory/EpisodicMemory/SemanticMemory 服务可共享。当前支持 working、episodic、semantic，未启用的类型不会自动改存其他类型。
 
 ```python
 from agents import AgentConfig, Agent

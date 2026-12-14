@@ -219,6 +219,8 @@ class ClaimAudit(Contract):
     verdict: ClaimVerdict
     reason: str = Field(min_length=1, max_length=800)
     evidence_excerpts: tuple[dict, ...] = ()
+    # 审稿人给出且已在引用原文中逐字核实的依据/冲突句。
+    verified_quotes: tuple[str, ...] = ()
 
 
 class SemanticAuditReport(Contract):

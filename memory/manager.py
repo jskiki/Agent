@@ -21,7 +21,7 @@ class MemoryManager:
     """每个用户会话创建一个 manager，底层记忆服务可以共享。
 
     working 仅操作当前会话，episodic 默认允许查询该用户跨会话事件。
-    尚未实现的类型不会自动路由到其他类型。
+    未启用的类型不会自动路由到其他类型。
     """
 
     user_id: str
