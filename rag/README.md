@@ -97,13 +97,13 @@ QDRANT_RAG_COLLECTION=agent_documents
 无需网络的词法评估：
 
 ```powershell
-.\.venv-ui\Scripts\python.exe -X utf8 -m scripts.evaluate_rag --dataset your_rag_dataset --mode lexical --output data/rag_lexical_eval.json
+.\.venv\Scripts\python.exe -X utf8 -m scripts.evaluate_rag --dataset your_rag_dataset --mode lexical --output data/rag_lexical_eval.json
 ```
 
 使用实际 Embedding/Qdrant 比较三种模式：
 
 ```powershell
-.\.venv-ui\Scripts\python.exe -X utf8 -m scripts.evaluate_rag --dataset your_rag_dataset --mode all --db-path data/rag_eval.db --sync --output data/rag_all_eval.json
+.\.venv\Scripts\python.exe -X utf8 -m scripts.evaluate_rag --dataset your_rag_dataset --mode all --db-path data/rag_eval.db --sync --output data/rag_all_eval.json
 ```
 
 向量评估使用持久化数据库和默认专用用户 rag-eval，保留正文和远端同步台账；请勿混入其他文档。--sync 会真实生成向量。未同步完成或初始化失败时，向量模式标记为 not_ready，不生成误导性质量分数。可以通过 --vector-threshold 和 --rrf-k 调整参数；报告记录语料指纹、配置、分组结果及逐题结果。

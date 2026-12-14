@@ -72,8 +72,5 @@ class ToolRegistry:
     def list_tools(self):
         return list(self._entries)
 
-    def unregister(self, name):
-        return self._entries.pop(name, None) is not None
-
     def describe_tools(self):
         return "\n".join(f"- {name}: {tool.description}" for name, tool in self._entries.items())

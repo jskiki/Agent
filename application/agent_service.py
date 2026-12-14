@@ -44,9 +44,9 @@ from rag.vector_index import RAGVectorIndex
 from infrastructure.storage.rag_qdrant_store import RAGQdrantConfig, RAGQdrantStore
 
 
+# AgentWorkspace、RunOptions 由本模块转出，供 api/ 与 scripts/ 统一从 agent_service 导入。
 from application.conversation import (
-    DEFAULT_DB_PATH, DEFAULT_USER_ID, RunOptions, SessionScope, TurnRecord, AgentSession, AgentWorkspace,
-    session_store, TurnJournal,
+    RunOptions, TurnRecord, AgentSession, AgentWorkspace, session_store, TurnJournal,
 )
 from application.report_pipeline import (
     EVIDENCE_DIRECT_REDUCE_MAX_CHARS, map_reduce_sources_and_progress, run_map_reduce_pipeline,
@@ -612,10 +612,6 @@ class AgentService:
     def documents(self, session: AgentSession) -> list[dict]:
         with session.lock, SQLiteStore(session.scope.db_path) as store:
             return RAGRepository(store).documents(user_id=session.scope.user_id)
-
-    def search_documents(self, session: AgentSession, query: str) -> list[dict]:
-        with session.lock, SQLiteStore(session.scope.db_path) as store:
-            return [asdict(hit) for hit in RAGRepository(store).search(query, user_id=session.scope.user_id)]
 
     def delete_document(self, session: AgentSession, document_id: str) -> bool:
         with session.lock, SQLiteStore(session.scope.db_path) as store:

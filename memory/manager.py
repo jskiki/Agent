@@ -32,11 +32,11 @@ class MemoryManager:
     config: MemoryConfig = field(default_factory=MemoryConfig)
 
     def __post_init__(self):
-        for field in ("user_id", "session_id"):
-            value = getattr(self, field)
+        for name in ("user_id", "session_id"):
+            value = getattr(self, name)
             if not isinstance(value, str) or not value.strip():
-                raise ValueError(f"{field} 不能为空")
-            object.__setattr__(self, field, value.strip())
+                raise ValueError(f"{name} 不能为空")
+            object.__setattr__(self, name, value.strip())
         if not self.available_types:
             raise ValueError("至少提供一种已实现的记忆服务")
 

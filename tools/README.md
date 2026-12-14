@@ -70,13 +70,13 @@ system_prompt = "你是项目助手。\n" + build_tool_policy(registry)
 默认命令只验证案例与真实工具 Schema 是否匹配，不访问模型，不提供模型准确率：
 
 ```powershell
-.\.venv-ui\Scripts\python.exe -X utf8 -m scripts.evaluate_tool_selection --dataset your_tool_cases.json
+.\.venv\Scripts\python.exe -X utf8 -m scripts.evaluate_tool_selection --dataset your_tool_cases.json
 ```
 
 显式添加 `--live` 才调用 `.env` 或进程环境中配置的真实模型，每个案例一次请求，单次请求超时 30 秒、禁用 SDK 重试。`--limit` 可限制请求数量：
 
 ```powershell
-.\.venv-ui\Scripts\python.exe -X utf8 -m scripts.evaluate_tool_selection --dataset your_tool_cases.json --live --limit 6 --output data/tool_selection_evaluation.json
+.\.venv\Scripts\python.exe -X utf8 -m scripts.evaluate_tool_selection --dataset your_tool_cases.json --live --limit 6 --output data/tool_selection_evaluation.json
 ```
 
 评测使用真实工具描述与参数 Schema、内存数据库及样例提供的模拟历史反馈。**不会调用任何工具处理函数，也不会执行模型生成的 Shell 命令或写入报告。** 指定 `--output` 才会保存评测 JSON。
@@ -84,7 +84,7 @@ system_prompt = "你是项目助手。\n" + build_tool_policy(registry)
 DeepSeek 思考模式要求回传工具历史中的原始 `reasoning_content`，模拟历史没有真实推理字段，默认模式可能返回 400。DeepSeek 用户可显式关闭本次评测的思考模式：
 
 ```powershell
-.\.venv-ui\Scripts\python.exe -X utf8 -m scripts.evaluate_tool_selection --dataset your_tool_cases.json --live --disable-thinking --output data/tool_selection_evaluation.json
+.\.venv\Scripts\python.exe -X utf8 -m scripts.evaluate_tool_selection --dataset your_tool_cases.json --live --disable-thinking --output data/tool_selection_evaluation.json
 ```
 
 `--disable-thinking` 仅允许与 `--live` 一起使用，且只适用于检测为 DeepSeek 的模型配置。结果记录 `thinking=disabled` 或 `provider_default`，比较分数时须同时比较模式；脚本不会自动切换模式，也不会修改页面或 CLI Agent 的配置。字段回传要求见 [DeepSeek 官方说明](https://api-docs.deepseek.com/guides/thinking_mode/)。当前适配层和 Agent 已支持真实响应的协议字段回传、跨轮恢复及预算；评测样例的历史是模拟数据，仍不含原始推理字段，因此保留显式的非思考模式评测选项。评测报告会排除协议正文。真实思考模式闭环验证见 `data/deepseek_reasoning_verification.json`（本地文件，不随仓库发布）。
@@ -205,13 +205,13 @@ Agent 根据本轮实际成功反馈建立连续字符覆盖范围，忽略重�
 ### 一条命令运行真实闭环验收
 
 ```powershell
-.\.venv-ui\Scripts\python.exe -X utf8 -m scripts.verify_agent --live --output data/agent_acceptance.json
+.\.venv\Scripts\python.exe -X utf8 -m scripts.verify_agent --live --output data/agent_acceptance.json
 ```
 
 DeepSeek 可显式验证思考模式：
 
 ```powershell
-.\.venv-ui\Scripts\python.exe -X utf8 -m scripts.verify_agent --live --thinking enabled --output data/agent_acceptance.json
+.\.venv\Scripts\python.exe -X utf8 -m scripts.verify_agent --live --thinking enabled --output data/agent_acceptance.json
 ```
 
 [verify_agent.py](../scripts/verify_agent.py) 调用配置的真实模型，并实际执行临时知识库和报告工具。四阶段分别检查：检索片段与引用、长单行的完整分页阅读、Markdown/TXT/JSON 三种文件的内容与哈希、下一轮对话及协议恢复。随机生成的校验码用来核对回答是否来自实际结果；读取阶段逐字比较原文，不能仅凭模型说“读完”判通过。
@@ -346,7 +346,7 @@ Markdown 和 TXT 按 UTF-8 保存，保留传入文本和换行。JSON 在保存
 应用侧可通过 `AgentService(report_dir=...)` 设置输出根目录；命令行可使用 `--report-dir`。相对目录按项目根目录解析：
 
 ```powershell
-.\.venv-ui\Scripts\python.exe -X utf8 -m scripts.chat_with_memory --user-id user-1 --report-dir data/reports
+.\.venv\Scripts\python.exe -X utf8 -m scripts.chat_with_memory --user-id user-1 --report-dir data/reports
 ```
 
 独立注册示例：
@@ -382,7 +382,7 @@ registry.register_tool(ReportWriteTool(store))
 默认工作区为项目根目录，Windows 使用 PowerShell。CLI 启用示例：
 
 ```powershell
-.\.venv-ui\Scripts\python.exe -X utf8 -m scripts.chat_with_memory --user-id user-1 --shell
+.\.venv\Scripts\python.exe -X utf8 -m scripts.chat_with_memory --user-id user-1 --shell
 ```
 
 CLI 还支持 `--shell-root`、`--shell-backend powershell|bash`、`--shell-executable`，均须与 `--shell` 一起使用。工作区必须已存在；相对路径按项目根目录解析。未安装指定 Shell 时，工具返回 `shell_unavailable`，不自动切换后端或安装软件。

@@ -1,7 +1,6 @@
 """FastAPI + SSE 应用入口：python -X utf8 -m api.server。"""
 from dataclasses import asdict
 import os
-from pathlib import Path
 from threading import RLock
 from urllib.parse import quote
 from uuid import uuid4
