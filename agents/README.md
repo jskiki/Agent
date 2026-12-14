@@ -93,13 +93,13 @@ callback_errors = result.callback_errors
 
 页面服务 `AgentService.chat(..., on_event=on_event)` 使用相同接口，另有 `preparation_started/completed/failed` 表示模型与工具准备。服务统一重新编号，结束事件在资源关闭后发出，因此服务和直接 Agent 调用的事件序号、耗时可不同。初始化失败也保留开始、准备失败和结束事件；相同 `turn_id` 命中已有收据时不执行、不重新发送回调。`TurnRecord.events` 保存字典形式的时间线，`callback_errors` 保存通知失败数。
 
-Web 工作台由 [api/run_broker.py](../api/run_broker.py) 在当前进程的后台线程执行，通过 SSE 分发阶段事件、正文片段和结束记录，支持进程内断线续流与协作取消。应用服务将 `TurnRecord`、事件和实际工具收据保存到当前 SQLite 的会话表，重启后可恢复查看。恢复的模型上下文只包含已完成问答，不重放工具，也不持久化模型推理正文。Map-Reduce 报告另有已完成阅读分片的检查点复用，不等同于恢复 Agent 中途协议。详见 [会话持久化与恢复](../note/会话持久化与恢复.md) 和 [报告任务验收指南](../note/报告任务验收指南.md)。
+Web 工作台由 [api/run_broker.py](../api/run_broker.py) 在当前进程的后台线程执行，通过 SSE 分发阶段事件、正文片段和结束记录，支持进程内断线续流与协作取消。应用服务将 `TurnRecord`、事件和实际工具收据保存到当前 SQLite 的会话表，重启后可恢复查看。恢复的模型上下文只包含已完成问答，不重放工具，也不持久化模型推理正文。Map-Reduce 报告另有已完成阅读分片的检查点复用，不等同于恢复 Agent 中途协议。详见 [会话持久化与恢复](../docs/notes/会话持久化与恢复.md) 和 [报告任务验收指南](../docs/notes/报告任务验收指南.md)。
 
 代码阅读顺序：[events.py](events.py) 的事件与隔离发送 → [base.py](base.py) 的 `execute()` / `_execute()` 发出事件 → [agent_service.py](../application/agent_service.py) 的服务转发与收据 → [run_progress.py](../application/run_progress.py) 的中文展示行 → [api/run_broker.py](../api/run_broker.py) 与 [web/js/app.js](../web/js/app.js) 的实时 SSE 与历史展示。
 
 ## 执行预算
 
-普通对话开启按需多 Agent 协作后，应用层另外注入共享的 `ExecutionBudget` 与每实例的 `AdaptiveBudgetController`。模型每步收到剩余预算，执行器按真实工具收据追加阶段额度，连续无进展时提示换策略并提前收尾。单实例和共享硬上限始终由执行器检查，详见 [按需研究与自适应预算](../note/多Agent按需研究.md)。下表仍为独立 `AgentConfig()` 的默认值。
+普通对话开启按需多 Agent 协作后，应用层另外注入共享的 `ExecutionBudget` 与每实例的 `AdaptiveBudgetController`。模型每步收到剩余预算，执行器按真实工具收据追加阶段额度，连续无进展时提示换策略并提前收尾。单实例和共享硬上限始终由执行器检查，详见 [按需研究与自适应预算](../docs/notes/多Agent按需研究.md)。下表仍为独立 `AgentConfig()` 的默认值。
 
 | 配置 | 默认值 | 规则 |
 | --- | --- | --- |
@@ -138,7 +138,7 @@ Agent 借用注入的 LLM、工具和记忆服务，不负责关闭它们。由�
 `turn_id` 用于关联记录，Agent 本身不提供幂等保证。页面 `AgentService` 在模型/工具调用前通过 SQLite 唯一键登记提交，相同用户、会话和提交 ID 在重启后也不会自动重放；清空聊天仍保留收据。这不是跨工具副作用的整轮事务，不同提交 ID 仍可能并发执行。执行器不自动重试整轮或工具副作用。
 
 `document_read` 的默认 `read_mode=complete` 建立本轮范围完成约束，`page` 只预览一页。Agent 只根据实际反馈的连续字符覆盖来判定读完；提前最终回答会触发一次续读提醒，相同进度仍不推进则返回 `incomplete`。提醒与后续阅读使用正常模型调用和工具收据，计入原预算，不伪造工具调用或推理字段。预算耗尽、取消和读取失败保留 `result.reading_progress`，页面与 CLI 显示实际范围、已读字符、偏移和错误；不自动重放副作用。实现见 [_reading.py](_reading.py)，接口与真实验收命令见 [工具说明](../tools/README.md)。
-本版本提供同步执行及模型流式接收，不提供异步 Agent 或工具 stdout 流。流式参数与回调见 [流式回答](../note/流式回答.md)。
+本版本提供同步执行及模型流式接收，不提供异步 Agent 或工具 stdout 流。流式参数与回调见 [流式回答](../docs/notes/流式回答.md)。
 
 ## Agent 与记忆
 

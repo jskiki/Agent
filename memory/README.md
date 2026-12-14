@@ -2,7 +2,7 @@
 
 > 文档同步说明（2026-11-30）：当前源码、Web 入口和验证方式见 [根目录 README](../README.md)。原 `tests/` 与旧 Streamlit 页面已移除；当前内置基准位于 [eval/](../eval/)，统一入口为 `python -m scripts.run_eval`。下文明确标注的历史测试、数据量和评测结果仅保留开发记录，不作为当前验收结论。
 
-文件职责和分阶段代码阅读顺序见 [记忆系统代码阅读指南](../note/记忆系统代码阅读指南.md)。
+文件职责和分阶段代码阅读顺序见 [记忆系统代码阅读指南](../docs/notes/记忆系统代码阅读指南.md)。
 
 Web 工作台通过 `python -m api.server` 启动，默认地址为 <http://127.0.0.1:8000>，“记忆”工作区支持查询、编辑、删除、事实历史和候选审核。
 
@@ -42,7 +42,7 @@ updated = restored.with_updates(MemoryUpdate(content="用户偏好简短的中�
 
 默认启用 working、episodic、semantic；工作记忆容量 50 条，TTL 为 3600 秒，默认检索 5 条，上下文预算为 6000 字符（不是 token 数）。
 
-`WorkingMemory.add_turn()` 可接收最终 assistant 的 `reasoning_content`，用于思考模式的原生协议回传。该数据单独缓存在进程内，不写入 `MemoryItem.content`、metadata 或 SQLite，不参与普通检索；`conversation_reasoning(user_id, session_id)` 返回当前范围内的协议副本供请求重建。TTL、容量淘汰、删除、清空和正文/metadata 修改会相应清理或使缓存失效。`build_working_context()` 通过单独的 `reasoning_by_id` 参数合并协议字段，并把这些字符计入预算；超限时省略完整轮次，不截断协议数据。工作记忆本身在进程重启后丢失；页面应用可从独立持久会话档案中的已完成问答重建上下文，不恢复推理正文，见 [会话持久化与恢复](../note/会话持久化与恢复.md)。
+`WorkingMemory.add_turn()` 可接收最终 assistant 的 `reasoning_content`，用于思考模式的原生协议回传。该数据单独缓存在进程内，不写入 `MemoryItem.content`、metadata 或 SQLite，不参与普通检索；`conversation_reasoning(user_id, session_id)` 返回当前范围内的协议副本供请求重建。TTL、容量淘汰、删除、清空和正文/metadata 修改会相应清理或使缓存失效。`build_working_context()` 通过单独的 `reasoning_by_id` 参数合并协议字段，并把这些字符计入预算；超限时省略完整轮次，不截断协议数据。工作记忆本身在进程重启后丢失；页面应用可从独立持久会话档案中的已完成问答重建上下文，不恢复推理正文，见 [会话持久化与恢复](../docs/notes/会话持久化与恢复.md)。
 
 当前应用的离线验收可在项目根目录运行：
 

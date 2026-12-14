@@ -70,7 +70,7 @@ def ask(model: TextModel, question: str) -> str:
     return model.complete_text([{"role": "user", "content": question}])
 ```
 
-项目只有一个公开 `Agent`，使用结构化响应或收齐后的流式响应执行原生工具调用，并支持可选记忆；参见 [agents/README.md](../agents/README.md) 和 [流式回答](../note/流式回答.md)。
+项目只有一个公开 `Agent`，使用结构化响应或收齐后的流式响应执行原生工具调用，并支持可选记忆；参见 [agents/README.md](../agents/README.md) 和 [流式回答](../docs/notes/流式回答.md)。
 
 ## 配置规则
 

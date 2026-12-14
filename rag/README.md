@@ -71,7 +71,7 @@ QDRANT_RAG_COLLECTION=agent_documents
 导入并同步一批向量：
 
 ```powershell
-.\.venv\Scripts\python.exe -X utf8 -m scripts.ingest_documents note --user-id default-user --db-path data/agent_workspace.db --vectors
+.\.venv\Scripts\python.exe -X utf8 -m scripts.ingest_documents docs/notes --user-id default-user --db-path data/agent_workspace.db --vectors
 ```
 
 重试同步，每批最多 100 个任务；报告 pending 大于 0 时继续运行：
@@ -148,8 +148,8 @@ QDRANT_RAG_COLLECTION=agent_documents
 | [scripts/ingest_documents.py](../scripts/ingest_documents.py) | 导入文档后可选择同步向量                 |
 | [scripts/chat_with_memory.py](../scripts/chat_with_memory.py) | 命令行聊天支持选择 RAG 检索模式          |
 | `tests/unit/test_streamlit_app.py`（历史文件，已移除） | 补充页面操作测试                         |
-| [note/记忆系统代码阅读指南.md](../note/记忆系统代码阅读指南.md) | 更新代码阅读说明                         |
-| [note/记忆系统页面验收指南.md](../note/记忆系统页面验收指南.md) | 更新页面验收步骤                         |
+| [docs/notes/记忆系统代码阅读指南.md](../docs/notes/记忆系统代码阅读指南.md) | 更新代码阅读说明                         |
+| `note/记忆系统页面验收指南.md`（历史文件，已移除，规则并入根 README） | 更新页面验收步骤                         |
 
 另外新增 **9 个评测数据文件**，位于 `tests/fixtures/rag_eval`（历史文件，已移除）：
 
