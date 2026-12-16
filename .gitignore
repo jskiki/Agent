@@ -32,5 +32,8 @@ __pycache__/
 # 本机扫描清单，不作为仓库文档发布
 /docs/notes/项目文件完整清单.txt
 
+# 本地 PPT 构建文件
+/docs/.veriagent-deck-build/
+
 # 系统生成文件
 .DS_Store
